@@ -82,9 +82,10 @@ public sealed class RunRepository(Database db) : IRunRepository
 
     private Task<T> OperateAsync<T>(Operation op, object? metadata, Func<SqlConnection, SqlTransaction, Task<T>> work, CancellationToken ct) => db.TransactAsync(async (c, tx) =>
     {
-        // HOLDLOCK keeps a second copy of the same request waiting until the first has committed.
+        // A second copy of the same request waits here until the first has committed.
+        await LockAsync(c, tx, "op-" + op.Id);
         var prior = await c.QuerySingleOrDefaultAsync<(string RequestHash, string ResultJson)?>(
-            "SELECT RequestHash, ResultJson FROM IdempotencyRecords WITH (UPDLOCK, HOLDLOCK) WHERE OperationId = @Id", new { op.Id }, tx);
+            "SELECT RequestHash, ResultJson FROM IdempotencyRecords WHERE OperationId = @Id", new { op.Id }, tx);
         if (prior is { } p)
             return p.RequestHash == op.RequestHash ? Parse<T>(p.ResultJson) : throw new ConflictException("This Idempotency-Key was already used for a different request.");
         var result = await work(c, tx);
@@ -92,6 +93,10 @@ public sealed class RunRepository(Database db) : IRunRepository
         await InsertAuditAsync(c, tx, op.Actor, op.Action, op.Target, metadata);
         return result;
     }, ct);
+
+    /// <summary>Holds a named lock until the transaction ends. Unlike key-range locks on missing rows, two holders cannot deadlock on insert.</summary>
+    private static Task LockAsync(SqlConnection c, SqlTransaction tx, string name) => c.ExecuteAsync(
+        "DECLARE @r int; EXEC @r = sp_getapplock @name, 'Exclusive', 'Transaction', 20000; IF @r < 0 THROW 50000, 'Timed out waiting for a concurrent request.', 1;", new { name }, tx);
 
     private static Task InsertAuditAsync(SqlConnection c, SqlTransaction? tx, string actor, string action, string target, object? metadata) => c.ExecuteAsync(
         "INSERT AuditEvents(Actor, Action, Target, TimestampUtc, Metadata) VALUES(@actor, @action, @target, SYSUTCDATETIME(), @json)",
@@ -108,8 +113,9 @@ public sealed class RunRepository(Database db) : IRunRepository
         var created = false;
         var id = await OperateAsync(op, new { dag.Revision, hash }, async (c, tx) =>
         {
+            await LockAsync(c, tx, $"pin-{DagParser.Hash($"{dag.DagId}/{dag.Revision}".ToLowerInvariant())}");
             var pinned = await c.QuerySingleOrDefaultAsync<string>(
-                "SELECT ContentHash FROM DagRevisionPins WITH (UPDLOCK, HOLDLOCK) WHERE DagId = @DagId AND Revision = @Revision", new { dag.DagId, dag.Revision }, tx);
+                "SELECT ContentHash FROM DagRevisionPins WHERE DagId = @DagId AND Revision = @Revision", new { dag.DagId, dag.Revision }, tx);
             if (pinned is null) await c.ExecuteAsync("INSERT DagRevisionPins VALUES(@DagId, @Revision, @hash)", new { dag.DagId, dag.Revision, hash }, tx);
             else if (pinned != hash)
                 throw new ConflictException($"Revision {dag.Revision} of '{dag.DagId}' has changed since it was first run. Published revisions are immutable; use a new revision.");
@@ -338,7 +344,7 @@ public sealed class RunRepository(Database db) : IRunRepository
     // ---- queries -------------------------------------------------------------------------------------------------
 
     private Task<IReadOnlyList<T>> ListAsync<T>(string sql, object? args, CancellationToken ct) =>
-        db.QueryAsync<IReadOnlyList<T>>(async c => [.. await c.QueryAsync<T>(new CommandDefinition(sql, args, cancellationToken: ct))], ct);
+        db.ReadAsync<IReadOnlyList<T>>(async (c, tx) => [.. await c.QueryAsync<T>(new CommandDefinition(sql, args, tx, cancellationToken: ct))], ct);
 
     private const string SummaryColumns = """
         r.RunId, r.DagId, r.Revision, r.Status, r.CancelRequested, r.CreatedUtc, r.StartedUtc, r.EndedUtc, r.CreatedBy, r.TraceParent,
@@ -373,10 +379,10 @@ public sealed class RunRepository(Database db) : IRunRepository
         $"SELECT {SummaryColumns} FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY DagId ORDER BY CreatedUtc DESC) n FROM DagRuns) r WHERE r.n = 1", null, ct);
 
     public Task<RunSummary?> GetRunAsync(string runId, CancellationToken ct) =>
-        db.QueryAsync(c => c.QuerySingleOrDefaultAsync<RunSummary>($"SELECT {SummaryColumns} FROM DagRuns r WHERE r.RunId = @runId", new { runId }), ct);
+        db.ReadAsync((c, tx) => c.QuerySingleOrDefaultAsync<RunSummary>($"SELECT {SummaryColumns} FROM DagRuns r WHERE r.RunId = @runId", new { runId }, tx), ct);
 
     public async Task<DagDefinition?> GetSnapshotAsync(string runId, CancellationToken ct) =>
-        await db.QueryAsync(c => c.QuerySingleOrDefaultAsync<string>("SELECT SnapshotJson FROM DagRuns WHERE RunId = @runId", new { runId }), ct) is { } json ? Parse<DagDefinition>(json) : null;
+        await db.ReadAsync((c, tx) => c.QuerySingleOrDefaultAsync<string>("SELECT SnapshotJson FROM DagRuns WHERE RunId = @runId", new { runId }, tx), ct) is { } json ? Parse<DagDefinition>(json) : null;
 
     public Task<IReadOnlyList<JobRow>> GetJobsAsync(string runId, CancellationToken ct) => ListAsync<JobRow>("""
         SELECT j.JobId, j.AssignedNode, j.Status, j.StartedUtc, j.EndedUtc, j.LatestAttempt, j.AutoAttemptsUsed, j.OutcomeUnknown, j.LastExitCode,
@@ -412,9 +418,9 @@ public sealed class RunRepository(Database db) : IRunRepository
             DELETE TOP (5000) FROM AuditEvents WHERE TimestampUtc < DATEADD(hour, -@audit, SYSUTCDATETIME());
             DELETE TOP (5000) FROM IdempotencyRecords WHERE CreatedUtc < DATEADD(day, -7, SYSUTCDATETIME());
             """, a, cancellationToken: ct)), ct);
-        var gone = await ListAsync<(string RunId, int Generation)>($"""
+        var gone = await db.QueryAsync(c => c.QueryAsync<(string RunId, int Generation)>(new CommandDefinition($"""
             DELETE TOP (50) FROM DagRuns OUTPUT deleted.RunId, deleted.Generation WHERE Status IN {TerminalStates} AND EndedUtc < DATEADD(hour, -@runs, SYSUTCDATETIME())
-            """, a, ct);
+            """, a, cancellationToken: ct)), ct);
         return [.. gone.SelectMany(g => Enumerable.Range(0, g.Generation + 1).Select(n => InstanceId(g.RunId, n)))];
     }
 

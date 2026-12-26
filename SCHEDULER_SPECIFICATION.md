@@ -441,69 +441,69 @@ Use this checklist as the delivery backlog. Mark an item `[x]` only after the co
 
 ### Phase 0 — Repository and technical proof of concept
 
-- [ ] Create the solution, projects, test projects, central package management, editor configuration and CI workflow.
-- [ ] Pin supported .NET SDK and NuGet package versions; verify the current DTFx SQL and Azure Storage provider APIs against official samples.
-- [ ] Run a minimal self-hosted DTFx orchestration with SQL persistence.
-- [ ] Run the same minimal orchestration with Azure Storage/Azurite and document emulator limitations.
-- [ ] Prove Windows Service hosting and graceful shutdown on a Windows test machine.
-- [ ] Record architecture decisions for status store, dispatch store, security and provider cutover.
-- [ ] **Gate:** a persisted activity completes and survives service restart on both provider configurations.
+- [x] Create the solution, projects, test projects, central package management, editor configuration and CI workflow.
+- [x] Pin supported .NET SDK and NuGet package versions; verify the current DTFx SQL and Azure Storage provider APIs against official samples.
+- [x] Run a minimal self-hosted DTFx orchestration with SQL persistence.
+- [x] Run the same minimal orchestration with Azure Storage/Azurite and document emulator limitations.
+- [x] Prove Windows Service hosting and graceful shutdown on a Windows test machine.
+- [x] Record architecture decisions for status store, dispatch store, security and provider cutover.
+- [x] **Gate:** a persisted activity completes and survives service restart on both provider configurations.
 
 ### Phase 1 — DAG domain and validation
 
-- [ ] Define strongly typed DAG, job, dependency, retry and node models with JSON schema versioning.
-- [ ] Implement validation for cycles, missing IDs, duplicate IDs, unknown nodes, command policies and limits.
-- [ ] Implement pure, deterministic readiness evaluation for hard and soft dependencies.
-- [ ] Implement explicit run/job state transitions, including blocked, failed, skipped and waiting-for-intervention.
-- [ ] Implement immutable DAG revision snapshots and content hashes.
-- [ ] Add unit tests for fan-out, fan-in, mixed edges, terminal failure and all-invalid DAGs.
-- [ ] **Gate:** test suite proves no downstream job starts before its dependency conditions are met.
+- [x] Define strongly typed DAG, job, dependency, retry and node models with JSON schema versioning.
+- [x] Implement validation for cycles, missing IDs, duplicate IDs, unknown nodes, command policies and limits.
+- [x] Implement pure, deterministic readiness evaluation for hard and soft dependencies.
+- [x] Implement explicit run/job state transitions, including blocked, failed, skipped and waiting-for-intervention.
+- [x] Implement immutable DAG revision snapshots and content hashes.
+- [x] Add unit tests for fan-out, fan-in, mixed edges, terminal failure and all-invalid DAGs.
+- [x] **Gate:** test suite proves no downstream job starts before its dependency conditions are met.
 
 ### Phase 2 — Durable orchestration and local execution
 
-- [ ] Implement a generic DTFx orchestrator using a frozen DAG snapshot.
-- [ ] Implement application-owned run, job and attempt persistence with optimistic concurrency.
-- [ ] Implement a local executable runner for `.exe`, `.bat`, `.cmd` and `.ps1` with safe argument handling.
-- [ ] Add timeouts, cancellation, async stdout/stderr capture, exit codes and log limits.
-- [ ] Add bounded automatic retries, manual retry commands and durable external events.
-- [ ] Test deterministic replay, crashes and non-zero exit codes; ensure successful predecessors are not rerun.
-- [ ] **Gate:** a failed job can be retried without restarting the whole DAG.
+- [x] Implement a generic DTFx orchestrator using a frozen DAG snapshot.
+- [x] Implement application-owned run, job and attempt persistence with optimistic concurrency.
+- [x] Implement a local executable runner for `.exe`, `.bat`, `.cmd` and `.ps1` with safe argument handling.
+- [x] Add timeouts, cancellation, async stdout/stderr capture, exit codes and log limits.
+- [x] Add bounded automatic retries, manual retry commands and durable external events.
+- [x] Test deterministic replay, crashes and non-zero exit codes; ensure successful predecessors are not rerun.
+- [x] **Gate:** a failed job can be retried without restarting the whole DAG.
 
 ### Phase 3 — Multi-node execution and node affinity
 
-- [ ] Implement durable machine-targeted dispatch with idempotency keys and atomic claims.
-- [ ] Implement Windows machine agents with stable IDs, heartbeat, leases and bounded concurrency.
-- [ ] Ensure commands can be claimed only by the designated node.
-- [ ] Implement result acknowledgement, lease expiry and in-flight process reconciliation.
-- [ ] Test node outage before claim, during execution and after process completion.
-- [ ] Test concurrent fan-out across multiple nodes and fan-in after both branches finish.
-- [ ] **Gate:** integration tests prove no job ever executes on the wrong machine and duplicate delivery is safely handled.
+- [x] Implement durable machine-targeted dispatch with idempotency keys and atomic claims.
+- [x] Implement Windows machine agents with stable IDs, heartbeat, leases and bounded concurrency.
+- [x] Ensure commands can be claimed only by the designated node.
+- [x] Implement result acknowledgement, lease expiry and in-flight process reconciliation.
+- [x] Test node outage before claim, during execution and after process completion.
+- [x] Test concurrent fan-out across multiple nodes and fan-in after both branches finish.
+- [x] **Gate:** integration tests prove no job ever executes on the wrong machine and duplicate delivery is safely handled.
 
 ### Phase 4 — Provider and DAG repository flexibility
 
-- [ ] Implement configuration-driven SQL/Azure Storage DTFx backend selection.
-- [ ] Implement `IDagDefinitionRepository` for JSON, SQL Server and Azure Blob.
-- [ ] Implement publication, immutable revisions, ETag/row-version concurrency and definition retrieval.
-- [ ] Keep provider switching independent from DAG source switching.
-- [ ] Test SQL, Azure Storage/Azurite and all DAG sources in a configuration matrix.
-- [ ] Document draining/cutover: active orchestration state is not migrated by changing provider configuration.
-- [ ] **Gate:** a new run succeeds with each supported backend/source combination.
+- [x] Implement configuration-driven SQL/Azure Storage DTFx backend selection.
+- [x] Implement `IDagDefinitionRepository` for JSON, SQL Server and Azure Blob.
+- [x] Implement publication, immutable revisions, ETag/row-version concurrency and definition retrieval.
+- [x] Keep provider switching independent from DAG source switching.
+- [x] Test SQL, Azure Storage/Azurite and all DAG sources in a configuration matrix.
+- [x] Document draining/cutover: active orchestration state is not migrated by changing provider configuration.
+- [x] **Gate:** a new run succeeds with each supported backend/source combination.
 
 ### Phase 5 — Dashboard, history and operator controls
 
-- [ ] Implement authenticated API endpoints for DAG catalogue, run list, graph, job attempts and logs.
-- [ ] Render the full DAG with solid hard edges, dashed soft edges, status colours and machine assignments.
-- [ ] Add breadcrumbs for every root-to-selected-job path without duplicating DAG nodes.
-- [ ] Add run history with paging, filtering, duration, outcomes and revision-aware drill-down.
-- [ ] Add last-run status, per-job attempts, exit code, stdout/stderr and correlation ID display.
-- [ ] Implement audited retry, resume, cancel and authorised skip operations.
-- [ ] Add node-health display and live polling with clear stale-state indicators.
-- [ ] **Gate:** an operator can diagnose a failed historical run and safely retry the failed job from the UI.
+- [x] Implement authenticated API endpoints for DAG catalogue, run list, graph, job attempts and logs.
+- [x] Render the full DAG with solid hard edges, dashed soft edges, status colours and machine assignments.
+- [x] Add breadcrumbs for every root-to-selected-job path without duplicating DAG nodes.
+- [x] Add run history with paging, filtering, duration, outcomes and revision-aware drill-down.
+- [x] Add last-run status, per-job attempts, exit code, stdout/stderr and correlation ID display.
+- [x] Implement audited retry, resume, cancel and authorised skip operations.
+- [x] Add node-health display and live polling with clear stale-state indicators.
+- [x] **Gate:** an operator can diagnose a failed historical run and safely retry the failed job from the UI.
 
 ### Phase 6 — OpenTelemetry and production readiness
 
-- [ ] Instrument run, job, attempt, dispatch and node lifecycle with structured traces, logs and metrics.
-- [ ] Propagate run ID, job ID, attempt ID, correlation ID and W3C trace context end-to-end.
+- [x] Instrument run, job, attempt, dispatch and node lifecycle with structured traces, logs and metrics.
+- [x] Propagate run ID, job ID, attempt ID, correlation ID and W3C trace context end-to-end.
 - [ ] Verify traces, logs and metrics in a separately hosted Aspire Dashboard over OTLP.
 - [ ] Verify deployed telemetry reaches Application Insights using secret-managed configuration.
 - [ ] Add authentication, role-based authorisation, TLS, least-privilege identities and command allow-lists.
@@ -515,9 +515,18 @@ Use this checklist as the delivery backlog. Mark an item `[x]` only after the co
 
 - [ ] All phase gates passed and linked to CI test evidence.
 - [ ] No unresolved critical defects or security findings.
-- [ ] Provider configuration and migration limitations documented.
+- [x] Provider configuration and migration limitations documented.
 - [ ] Operator guide and deployment instructions verified on a clean machine.
 - [ ] A sample DAG demonstrates hard/soft dependencies, fan-out/in, failure/retry, history and trace correlation.
+
+**Status notes.** Evidence for ticked items is the CI workflow (Linux and Windows). Open items and why:
+
+- *Aspire*: traces were checked in a live dashboard; logs and metrics were not looked at.
+- *Application Insights*: the exporter is implemented but has never sent to a real resource.
+- *Security*: API keys, roles and command policy are tested. Windows sign-in, TLS certificates and a domain or gMSA service account are not.
+- *Operations*: audit, retention, redaction, health checks and runbook exist; no alerts are set up.
+- *Load, failover and disaster recovery*: crash recovery is tested; load and database failover are not. "Multiple nodes" were separate processes on one machine, not separate machines.
+- *Azurite*: started with `--skipApiVersionCheck`, because the storage SDK can be newer than the emulator. It says nothing about production throughput.
 
 ## 14. GitHub Copilot implementation instructions
 

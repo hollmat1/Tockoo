@@ -35,6 +35,19 @@ public sealed class Database(string connectionString, ILogger<Database> log)
         return await work(c);
     }, ct);
 
+    /// <summary>
+    /// Reads a consistent snapshot without taking locks. Under plain read committed, a dashboard query and a scheduling step can
+    /// deadlock, which stalls both for the five seconds SQL Server needs to notice.
+    /// </summary>
+    public Task<T> ReadAsync<T>(Func<SqlConnection, SqlTransaction, Task<T>> work, CancellationToken ct = default) => RetryAsync(async () =>
+    {
+        await using var c = await OpenAsync(ct);
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync(System.Data.IsolationLevel.Snapshot, ct);
+        var result = await work(c, tx);
+        await tx.CommitAsync(ct);
+        return result;
+    }, ct);
+
     private async Task<T> RetryAsync<T>(Func<Task<T>> work, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
@@ -52,6 +65,7 @@ public sealed class Database(string connectionString, ILogger<Database> log)
     public async Task MigrateAsync(string component, bool apply, CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
+        await EnableSnapshotReadsAsync(c, apply);
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(ct);
         await c.ExecuteAsync("""
             DECLARE @r int; EXEC @r = sp_getapplock 'scheduler-schema', 'Exclusive', 'Transaction', 60000;
@@ -76,5 +90,16 @@ public sealed class Database(string connectionString, ILogger<Database> log)
             log.LogInformation("Applied schema {Component} version {Version}", component, s.Version);
         }
         await tx.CommitAsync(ct);
+    }
+
+    private static async Task EnableSnapshotReadsAsync(SqlConnection c, bool apply)
+    {
+        const string isOn = "SELECT CAST(CASE WHEN snapshot_isolation_state = 1 THEN 1 ELSE 0 END AS bit) FROM sys.databases WHERE database_id = DB_ID()";
+        if (await c.ExecuteScalarAsync<bool>(isOn)) return;
+        if (!apply) throw new InvalidOperationException("The database needs ALLOW_SNAPSHOT_ISOLATION ON and Database:AutoMigrate is off.");
+        // ALTER DATABASE cannot run in a transaction, so hosts that start together take turns on a session lock.
+        await c.ExecuteAsync("DECLARE @r int; EXEC @r = sp_getapplock 'scheduler-snapshot', 'Exclusive', 'Session', 60000; IF @r < 0 THROW 50000, 'Could not lock the database for configuration.', 1;", commandTimeout: 90);
+        try { if (!await c.ExecuteScalarAsync<bool>(isOn)) await c.ExecuteAsync("ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON", commandTimeout: 90); }
+        finally { await c.ExecuteAsync("EXEC sp_releaseapplock 'scheduler-snapshot', 'Session'"); }
     }
 }

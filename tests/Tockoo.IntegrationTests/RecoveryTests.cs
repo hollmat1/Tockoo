@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tockoo.Persistence;
 using Xunit;
@@ -176,6 +177,17 @@ public class AgentRecoveryTests
         File.WriteAllText(file, File.ReadAllText(file).Replace("\"timeoutSeconds\":3600", "\"timeoutSeconds\":60"));
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync("/api/dags/d/runs")).StatusCode);
         Assert.Contains("StartRun", (await c.GetAsync("/api/audit?target=d")).ToJsonString());
+
+        // A scheduling step in progress must never hold up the dashboard, or the two could deadlock.
+        await using (var busy = new SqlConnection(c.Sql))
+        {
+            await busy.OpenAsync();
+            await using var tx = busy.BeginTransaction();
+            await new SqlCommand("UPDATE DagRuns SET Status = Status; UPDATE JobRuns SET Status = Status; UPDATE JobAttempts SET Status = Status; UPDATE DispatchCommands SET Status = Status", busy, tx).ExecuteNonQueryAsync();
+            var id = (string)(await c.GetAsync("/api/runs").WaitAsync(TimeSpan.FromSeconds(3)))["items"]![0]!["runId"]!;
+            foreach (var url in new[] { $"/api/runs/{id}/graph", $"/api/runs/{id}/jobs/x", "/api/dags", "/api/nodes" })
+                await c.GetAsync(url).WaitAsync(TimeSpan.FromSeconds(3));
+        }
 
         // Retention removes ended runs with everything below them and names the orchestration instances to purge.
         var runs = new RunRepository(new Database(c.Sql, NullLogger<Database>.Instance));

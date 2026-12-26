@@ -13,3 +13,4 @@
 | 9 | The dashboard is plain JavaScript embedded in the assembly. | No Node.js build, no CDN, works offline and under a strict content policy. |
 | 10 | .NET 10 (LTS). | Longest support available for the stable provider packages. |
 | 11 | `Database:AutoMigrate` is on by default. | Simple upgrades. Turn it off where the service account may not change the schema. |
+| 12 | Reads for the dashboard use snapshot isolation; startup turns on `ALLOW_SNAPSHOT_ISOLATION`. | Lock-based reads deadlocked with scheduling steps and stalled runs for five seconds. |

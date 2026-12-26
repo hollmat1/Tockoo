@@ -142,11 +142,11 @@ public sealed class SqlNodeRegistry(Database db) : INodeRegistry
             END
             """, new { node, instance, host, version = SchedulerTelemetry.Version, capabilitiesJson, maxConcurrent, staleSeconds, replace, status = stopping ? "Offline" : "Online" }, tx) == 1, ct);
 
-    public async Task<IReadOnlyList<NodeRow>> ListAsync(CancellationToken ct) => [.. await db.QueryAsync(c => c.QueryAsync<NodeRow>("""
+    public async Task<IReadOnlyList<NodeRow>> ListAsync(CancellationToken ct) => [.. await db.ReadAsync((c, tx) => c.QueryAsync<NodeRow>("""
         SELECT n.NodeId, n.InstanceId, n.HostName, n.LastSeenUtc, n.Version, n.CapabilitiesJson, n.MaxConcurrent, n.Status,
           (SELECT COUNT(*) FROM DispatchCommands d WHERE d.TargetNode = n.NodeId AND d.Status IN ('Claimed','Running')) RunningJobs,
           (SELECT COUNT(*) FROM DispatchCommands d WHERE d.TargetNode = n.NodeId AND d.Status = 'Queued') QueuedJobs,
           CAST(DATEDIFF(second, n.LastSeenUtc, SYSUTCDATETIME()) AS int) SecondsSinceSeen
         FROM NodeHeartbeats n ORDER BY n.NodeId
-        """), ct)];
+        """, transaction: tx), ct)];
 }
