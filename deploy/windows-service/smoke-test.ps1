@@ -24,6 +24,9 @@ $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.En
   Auth = @{ Mode = 'ApiKey'; AllowInsecureHttp = $true; ApiKeys = @(@{ Name = 'ci'; KeySha256 = $hash; Role = 'Admin' }) }
 } | ConvertTo-Json -Depth 6 | Set-Content "$pub\appsettings.Production.json"
 try {
+  # The default virtual account: checks that the service and its folder permissions can be set up.
+  & "$PSScriptRoot/install.ps1" -Source $pub -InstallDir "$env:RUNNER_TEMP\TockooDefault" -NoStart
+  sc.exe delete Tockoo | Out-Null
   & "$PSScriptRoot/install.ps1" -Source $pub -InstallDir $dir -Account 'LocalSystem'
   $base = 'http://127.0.0.1:5480'
   function Call($method, $path, $body) { Invoke-RestMethod "$base$path" -Method $method -Headers @{ 'X-Api-Key' = $key; 'Idempotency-Key' = [guid]::NewGuid().ToString() } -ContentType 'application/json' -Body $body }

@@ -32,9 +32,14 @@ if (-not $service) {
   sc.exe failureflag $ServiceName 1 | Out-Null
 }
 # Only the service account, administrators and SYSTEM may read settings; the service may write only its own data folders.
-icacls $InstallDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${Account}:(OI)(CI)RX" | Out-Null
+icacls $InstallDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE) { throw 'Could not set permissions.' }
-icacls "$InstallDir\state" /grant "${Account}:(OI)(CI)M" | Out-Null
-icacls "$InstallDir\dags" /grant "${Account}:(OI)(CI)M" | Out-Null
+# LocalSystem is covered by the SYSTEM entry above, and icacls does not know it by that name.
+if ($Account -ne 'LocalSystem') {
+  foreach ($grant in @($InstallDir, 'RX'), @("$InstallDir\state", 'M'), @("$InstallDir\dags", 'M')) {
+    icacls $grant[0] /grant "${Account}:(OI)(CI)$($grant[1])" | Out-Null
+    if ($LASTEXITCODE) { throw "Could not give $Account access to $($grant[0])." }
+  }
+}
 
 if (-not $NoStart) { Start-Service $ServiceName; Get-Service $ServiceName }

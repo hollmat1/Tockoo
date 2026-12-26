@@ -75,7 +75,7 @@ public sealed class Cluster : IAsyncDisposable
         foreach (var (k, v) in env) start.Environment[k] = v;
         var p = Process.Start(start)!;
         _hosts[node] = p;
-        var log = TextWriter.Synchronized(new StreamWriter(Path.Combine(Dir, node + ".log"), append: true) { AutoFlush = true });
+        var log = TextWriter.Synchronized(new StreamWriter(new FileStream(Path.Combine(Dir, node + ".log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true });
         p.OutputDataReceived += (_, e) => log.WriteLine(e.Data);
         p.ErrorDataReceived += (_, e) => log.WriteLine(e.Data);
         p.BeginOutputReadLine();
@@ -110,8 +110,8 @@ public sealed class Cluster : IAsyncDisposable
         var file = Path.Combine(Dir, "scripts", name + (Windows ? ".bat" : ".sh"));
         var trace = Path.Combine(Dir, "trace.txt");
         File.WriteAllText(file, Windows
-            ? $"@echo off\r\necho %SCHEDULER_JOB_ID% %NODE_MARK% %SCHEDULER_ATTEMPT%>>\"{trace}\"\r\necho {print ?? "hello"} %SCHEDULER_CORRELATION_ID%\r\n"
-                + (sleep > 0 ? $"ping -n {sleep + 1} 127.0.0.1 >nul\r\n" : "") + (failUnless is null ? "" : $"if not exist \"{Flag(failUnless)}\" exit /b 7\r\n") + $"echo %SCHEDULER_JOB_ID% done>>\"{trace}\"\r\nexit /b 0\r\n"
+            ? $"@echo off\r\n>>\"{trace}\" echo %SCHEDULER_JOB_ID% %NODE_MARK% %SCHEDULER_ATTEMPT%\r\necho {print ?? "hello"} %SCHEDULER_CORRELATION_ID%\r\n"
+                + (sleep > 0 ? $"ping -n {sleep + 1} 127.0.0.1 >nul\r\n" : "") + (failUnless is null ? "" : $"if not exist \"{Flag(failUnless)}\" exit /b 7\r\n") + $">>\"{trace}\" echo %SCHEDULER_JOB_ID% done\r\nexit /b 0\r\n"
             : $"echo \"$SCHEDULER_JOB_ID $NODE_MARK $SCHEDULER_ATTEMPT\" >> '{trace}'\necho \"{print ?? "hello"} $SCHEDULER_CORRELATION_ID\"\n"
                 + (sleep > 0 ? $"sleep {sleep}\n" : "") + (failUnless is null ? "" : $"[ -f '{Flag(failUnless)}' ] || exit 7\n") + $"echo \"$SCHEDULER_JOB_ID done\" >> '{trace}'\n");
         return file;
