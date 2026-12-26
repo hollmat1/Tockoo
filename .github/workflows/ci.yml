@@ -1,0 +1,52 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Ci_Only_Pass_1!" }
+        ports: ["1433:1433"]
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite
+        ports: ["10000:10000", "10001:10001", "10002:10002"]
+    env:
+      TOCKOO_TEST_SQL: Server=127.0.0.1;User Id=sa;Password=Ci_Only_Pass_1!;TrustServerCertificate=true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      TOCKOO_TEST_SQL: Server=(localdb)\MSSQLLocalDB;Integrated Security=true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: sqllocaldb start MSSQLLocalDB
+      - run: npm install -g azurite
+      - run: dotnet build -c Release
+      - name: Test
+        shell: pwsh
+        run: |
+          # LocalDB and Azurite must be running in the same step, because runners end background processes between steps.
+          $azurite = Start-Process cmd -ArgumentList '/c', "azurite --silent --skipApiVersionCheck --location $env:RUNNER_TEMP\azurite" -PassThru
+          dotnet test -c Release --no-build
+          $code = $LASTEXITCODE
+          taskkill /t /f /pid $azurite.Id
+          exit $code
+      - name: Install, use and remove the Windows service
+        shell: pwsh
+        run: ./deploy/windows-service/smoke-test.ps1

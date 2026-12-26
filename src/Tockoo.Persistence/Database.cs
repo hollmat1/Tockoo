@@ -10,6 +10,9 @@ public sealed class Database(string connectionString, ILogger<Database> log)
     // Deadlock victim, timeouts, throttling, failover and broken connections. Every transaction here is safe to repeat.
     private static readonly HashSet<int> Transient = [1205, -2, 53, 64, 121, 233, 258, 596, 921, 4060, 10053, 10054, 10060, 10928, 10929, 40197, 40501, 40613, 49918, 49919, 49920];
 
+    // Dapper's default maps DateTime to the old datetime type, which rounds to 3 ms and breaks exact comparisons such as paging.
+    static Database() => SqlMapper.AddTypeMap(typeof(DateTime), System.Data.DbType.DateTime2);
+
     public async Task<SqlConnection> OpenAsync(CancellationToken ct = default)
     {
         var c = new SqlConnection(connectionString);
