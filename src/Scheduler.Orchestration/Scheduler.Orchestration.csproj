@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Azure.DurableTask.Core" />
-    <PackageReference Include="Microsoft.Azure.DurableTask.AzureStorage" />
-    <PackageReference Include="Microsoft.DurableTask.SqlServer" />
-    <ProjectReference Include="../Scheduler.Persistence/Scheduler.Persistence.csproj" />
-    <ProjectReference Include="../Scheduler.Dispatch/Scheduler.Dispatch.csproj" />
-  </ItemGroup>
-</Project>

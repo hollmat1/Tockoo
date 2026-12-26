@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" />
-    <ProjectReference Include="../Scheduler.Dispatch/Scheduler.Dispatch.csproj" />
-    <ProjectReference Include="../Scheduler.Web/Scheduler.Web.csproj" />
-  </ItemGroup>
-</Project>

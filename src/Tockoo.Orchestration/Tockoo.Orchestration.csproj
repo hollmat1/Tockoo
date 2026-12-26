@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Azure.DurableTask.Core" />
+    <PackageReference Include="Microsoft.Azure.DurableTask.AzureStorage" />
+    <PackageReference Include="Microsoft.DurableTask.SqlServer" />
+    <ProjectReference Include="../Tockoo.Persistence/Tockoo.Persistence.csproj" />
+    <ProjectReference Include="../Tockoo.Dispatch/Tockoo.Dispatch.csproj" />
+  </ItemGroup>
+</Project>
