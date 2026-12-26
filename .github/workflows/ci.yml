@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: global.json }
       - run: sqllocaldb start MSSQLLocalDB
-      - run: npm install -g azurite
+      - run: npm install -g azurite --no-audit --no-fund --no-progress
       - run: dotnet build -c Release
       - name: Test
         shell: pwsh
@@ -47,6 +47,13 @@ jobs:
           $code = $LASTEXITCODE
           taskkill /t /f /pid $azurite.Id
           exit $code
+  windows-service:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
       - name: Install, use and remove the Windows service
         shell: pwsh
         run: ./deploy/windows-service/smoke-test.ps1
