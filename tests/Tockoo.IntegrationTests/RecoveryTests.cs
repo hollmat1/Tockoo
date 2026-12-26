@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
+using Tockoo.Persistence;
 using Xunit;
 
 namespace Tockoo.IntegrationTests;
@@ -174,5 +176,12 @@ public class AgentRecoveryTests
         File.WriteAllText(file, File.ReadAllText(file).Replace("\"timeoutSeconds\":3600", "\"timeoutSeconds\":60"));
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync("/api/dags/d/runs")).StatusCode);
         Assert.Contains("StartRun", (await c.GetAsync("/api/audit?target=d")).ToJsonString());
+
+        // Retention removes ended runs with everything below them and names the orchestration instances to purge.
+        var runs = new RunRepository(new Database(c.Sql, NullLogger<Database>.Instance));
+        Assert.Empty(await runs.PurgeAsync(TimeSpan.FromDays(1), TimeSpan.FromDays(1), TimeSpan.FromDays(1), default));
+        Assert.Equal(1, await c.QueryAsync<int>("SELECT COUNT(DISTINCT RunId) FROM JobLogChunks"));
+        Assert.Single(await runs.PurgeAsync(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, default));
+        Assert.Equal(0, await c.QueryAsync<int>("SELECT (SELECT COUNT(*) FROM DagRuns) + (SELECT COUNT(*) FROM JobAttempts) + (SELECT COUNT(*) FROM JobLogChunks) + (SELECT COUNT(*) FROM RunEvents)"));
     }
 }
