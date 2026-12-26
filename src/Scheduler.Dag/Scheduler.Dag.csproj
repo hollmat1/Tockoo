@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Scheduler.Contracts/Scheduler.Contracts.csproj" />
+  </ItemGroup>
+</Project>

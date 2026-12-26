@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "dagId": "nightly-processing",
+  "revision": "1.0.0",
+  "description": "Example mixed-dependency pipeline",
+  "maxParallelJobs": 4,
+  "jobs": [
+    {
+      "id": "job1", "node": "NodeA", "executable": "C:\\scripts\\job1.bat", "workingDirectory": "C:\\scripts",
+      "timeoutSeconds": 1800, "retry": { "maxAttempts": 3, "initialDelaySeconds": 30, "backoffMultiplier": 2 }
+    },
+    {
+      "id": "job2", "node": "NodeB", "executable": "D:\\tools\\job2.cmd", "timeoutSeconds": 1800,
+      "dependsOn": [{ "jobId": "job1", "type": "hard" }]
+    },
+    {
+      "id": "job3", "node": "NodeC", "executable": "E:\\local\\job3.ps1", "timeoutSeconds": 1800,
+      "dependsOn": [{ "jobId": "job2", "type": "soft" }]
+    },
+    {
+      "id": "job4", "node": "NodeA", "executable": "C:\\scripts\\job4.bat", "timeoutSeconds": 1800,
+      "dependsOn": [{ "jobId": "job2", "type": "hard" }, { "jobId": "job3", "type": "hard" }]
+    }
+  ]
+}
