@@ -3,7 +3,7 @@
 **Status:** Implementation blueprint (not an assertion of completed functionality)  
 **Audience:** GitHub Copilot coding agent, .NET engineers, operations  
 **Target:** Self-hosted .NET Windows Services, multi-node orchestration  
-**Version:** 1.0
+**Version:** 1.1 (dashboard may share a production host; projects are named `Tockoo.*` after the repository)
 
 ## 1. Executive summary
 
@@ -47,7 +47,7 @@ Build a self-hosted, config-driven, distributed scheduler/orchestrator for execu
 
 ## 3. Deployment topology
 
-- **Control plane**: ASP.NET Core web/API service, run coordinator, DAG definition management, dashboard, status database. Can run in the same binary as a worker for development, but logically separate.
+- **Control plane**: ASP.NET Core web/API service, run coordinator, DAG definition management, dashboard, status database. The web UI and API may run in the same host process as the orchestration worker and the machine agent, **in production as well as in development**. The roles stay logically separate and can also be split across hosts by configuration (`Host:Roles`).
 - **Orchestration worker**: DTFx orchestration worker(s) using the selected shared task hub.
 - **Machine agent**: Windows Service installed on each execution node, executing only jobs explicitly assigned to that node.
 - **Routing/dispatch layer**: durable, machine-addressed work delivery between DTFx orchestration and machine agents. Recommended: a shared SQL-backed command dispatch table with atomic claim/lease semantics, or Azure Service Bus sessions/queues where permitted. This routing layer is separate from the DTFx task hub.
@@ -61,7 +61,7 @@ Build a self-hosted, config-driven, distributed scheduler/orchestrator for execu
 
 - **Local:** one host, Azurite, JSON DAG, separate Aspire Dashboard, simulated machine agents.
 - **Multi-node test:** multiple Windows agents, shared SQL or Azure Storage DTFx task hub, SQL dispatch store, JSON/Blob/SQL DAG definitions.
-- **Production:** multi-node Windows Services, production SQL or Azure Storage task hub, application status database, authenticated web/API, Application Insights.
+- **Production:** multi-node Windows Services, with the web UI hosted either in the same service as other roles or on its own, production SQL or Azure Storage task hub, application status database, authenticated web/API, Application Insights.
 
 ## 4. Dependency semantics
 
@@ -354,21 +354,21 @@ scheduler/
     decisions/
     operations.md
   src/
-    Scheduler.Contracts/
-    Scheduler.Dag/
-    Scheduler.Orchestration/
-    Scheduler.Persistence/
-    Scheduler.Dispatch/
-    Scheduler.Agent/
-    Scheduler.Api/
-    Scheduler.Web/
-    Scheduler.Telemetry/
+    Tockoo.Contracts/
+    Tockoo.Dag/
+    Tockoo.Orchestration/
+    Tockoo.Persistence/
+    Tockoo.Dispatch/
+    Tockoo.Agent/
+    Tockoo.Api/
+    Tockoo.Web/
+    Tockoo.Telemetry/
   tests/
-    Scheduler.Dag.UnitTests/
-    Scheduler.Orchestration.Tests/
-    Scheduler.Persistence.IntegrationTests/
-    Scheduler.Dispatch.IntegrationTests/
-    Scheduler.EndToEnd.Tests/
+    Tockoo.Dag.UnitTests/
+    Tockoo.Orchestration.Tests/
+    Tockoo.Persistence.IntegrationTests/
+    Tockoo.Dispatch.IntegrationTests/
+    Tockoo.EndToEnd.Tests/
   samples/
     dag.json
   deploy/
@@ -540,7 +540,8 @@ Use this checklist as the delivery backlog. Mark an item `[x]` only after the co
 - Behaviour when an operator retries a failed upstream after soft downstream jobs have completed; default is no automatic invalidation.
 - Recurrence triggers, schedules, time zones and missed-run policy; deliberately deferred because no recurrence semantics were agreed.
 - Supported command sandbox/allow-list policy, process tree cancellation and maximum log size.
-- Authentication provider and dashboard hosting topology.
+- ~~Dashboard hosting topology~~: decided. The dashboard can share a host with any other role in every environment.
+- Authentication provider: Windows sign-in and API keys are implemented; Entra ID is not.
 
 ## 16. Official references
 

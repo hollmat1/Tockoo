@@ -7,9 +7,10 @@ const h = (tag, props = {}, ...kids) => {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (v === true) e.setAttribute(k, ''); else e.setAttribute(k, v);
   }
-  e.append(...kids.flat().filter(k => k != null && k !== false));
+  e.append(...clean(kids));
   return e;
 };
+function clean(kids) { return kids.flat(Infinity).filter(k => k != null && k !== false); }
 const $ = id => document.getElementById(id);
 const main = $('main');
 let me, timer, generation = 0;
@@ -187,7 +188,7 @@ function run(runId, selected) {
     const j = detail.job, a = detail.attempts.find(x => x.attempt === attempt), ended = data.run.endedUtc != null;
     const canRetry = me.operator && !data.run.cancelRequested && (j.status === 'Failed' || (j.outcomeUnknown && ['Running', 'Dispatched'].includes(j.status)));
     const canSkip = me.operator && !ended && ['Pending', 'Ready', 'Blocked', 'RetryScheduled', 'Failed'].includes(j.status);
-    side.replaceChildren(
+    side.replaceChildren(...clean([
       h('div', { class: 'row' }, h('h2', { class: 'grow' }, j.jobId), h('span', { class: `s ${jobClass(j)}` }, jobLabel(j))),
       (canRetry || canSkip) && h('div', { class: 'row' },
         canRetry && h('button', { class: 'primary', onclick: e => (!j.outcomeUnknown || confirm('The last attempt may have finished, or may still be running. Running it again could repeat its effects. Retry anyway?'))
@@ -202,7 +203,7 @@ function run(runId, selected) {
           h('dt', {}, 'Correlation'), h('dd', { class: 'mono' }, a.correlationId, ' ', copy(a.correlationId)), a.traceId && [h('dt', {}, 'Trace'), h('dd', { class: 'mono' }, a.traceId, ' ', copy(a.traceId), ' ', trace(a.traceId) ?? '')],
           a.errorSummary && [h('dt', {}, 'Reason'), h('dd', {}, a.errorSummary)]),
         h('div', { class: 'row' }, ['stdout', 'stderr'].map(s => h('button', { class: s === stream ? 'primary' : '', 'aria-pressed': String(s === stream), onclick: () => { stream = s; refresh(() => true); } }, s)), a.logsTruncated && h('span', { class: 'warn' }, 'Output is incomplete')), pre]
-        : h('p', { class: 'dim' }, 'This job has not run yet.'));
+        : h('p', { class: 'dim' }, 'This job has not run yet.')]));
   }
 
   async function drawLogs() {
