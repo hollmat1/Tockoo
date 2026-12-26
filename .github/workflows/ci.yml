@@ -1,8 +1,6 @@
 name: CI
+# Manual only, to control GitHub Actions cost: nothing runs on a push or pull request.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
