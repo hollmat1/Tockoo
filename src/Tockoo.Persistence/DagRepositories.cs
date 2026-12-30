@@ -83,10 +83,10 @@ public sealed class SqlDagRepository(Database db) : IDagDefinitionRepository
     }
 
     public async Task<IReadOnlyList<DagRecord>> ListAsync(string? dagId, CancellationToken ct) => [.. (await db.QueryAsync(c => c.QueryAsync<Row>(
-        "SELECT DagId, Revision, Json, ContentHash, Status, CreatedUtc, PublishedUtc, RowVer FROM DagDefinitions WHERE @dagId IS NULL OR DagId = @dagId", new { dagId }), ct)).Select(r => r.ToRecord())];
+        "SELECT DagId, Revision, Json, ContentHash, Status, CreatedUtc, PublishedUtc, RowVer FROM Tockoo_DagDefinitions WHERE @dagId IS NULL OR DagId = @dagId", new { dagId }), ct)).Select(r => r.ToRecord())];
 
     public async Task<DagRecord?> GetAsync(string dagId, string revision, CancellationToken ct) => (await db.QueryAsync(c => c.QuerySingleOrDefaultAsync<Row>(
-        "SELECT DagId, Revision, Json, ContentHash, Status, CreatedUtc, PublishedUtc, RowVer FROM DagDefinitions WHERE DagId = @dagId AND Revision = @revision", new { dagId, revision }), ct))?.ToRecord();
+        "SELECT DagId, Revision, Json, ContentHash, Status, CreatedUtc, PublishedUtc, RowVer FROM Tockoo_DagDefinitions WHERE DagId = @dagId AND Revision = @revision", new { dagId, revision }), ct))?.ToRecord();
 
     public async Task SaveAsync(DagRecord r, CancellationToken ct)
     {
@@ -94,8 +94,8 @@ public sealed class SqlDagRepository(Database db) : IDagDefinitionRepository
         try
         {
             var n = await db.QueryAsync(c => c.ExecuteAsync(r.ETag is null
-                ? "INSERT DagDefinitions(DagId, Revision, SchemaVersion, ContentHash, Json, Status, CreatedUtc, PublishedUtc) VALUES(@DagId, @Revision, @SchemaVersion, @ContentHash, @Json, @Status, @CreatedUtc, @PublishedUtc)"
-                : "UPDATE DagDefinitions SET ContentHash = @ContentHash, Json = @Json, Status = @Status, PublishedUtc = @PublishedUtc WHERE DagId = @DagId AND Revision = @Revision AND RowVer = @RowVer", args), ct);
+                ? "INSERT Tockoo_DagDefinitions(DagId, Revision, SchemaVersion, ContentHash, Json, Status, CreatedUtc, PublishedUtc) VALUES(@DagId, @Revision, @SchemaVersion, @ContentHash, @Json, @Status, @CreatedUtc, @PublishedUtc)"
+                : "UPDATE Tockoo_DagDefinitions SET ContentHash = @ContentHash, Json = @Json, Status = @Status, PublishedUtc = @PublishedUtc WHERE DagId = @DagId AND Revision = @Revision AND RowVer = @RowVer", args), ct);
             if (n == 0) throw new DagStoreConflictException("The definition was changed by someone else.");
         }
         catch (SqlException e) when (e.Number is 2627 or 2601) { throw new DagStoreConflictException("The definition already exists."); }

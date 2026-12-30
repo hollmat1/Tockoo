@@ -83,7 +83,7 @@ public class OrchestratorRecoveryTests
         await c.StartAsync("A", "Web,Orchestrator,Agent");
         c.SetFlag("fixed");
         await c.OkAsync(c.PostAsync($"/api/runs/{run}/resume"));
-        await c.Until("restarted from snapshot", async () => await c.QueryAsync<int>($"SELECT Generation FROM DagRuns WHERE RunId = '{run}'") == 1);
+        await c.Until("restarted from snapshot", async () => await c.QueryAsync<int>($"SELECT Generation FROM Tockoo_DagRuns WHERE RunId = '{run}'") == 1);
         await c.OkAsync(c.PostAsync($"/api/runs/{run}/jobs/bad/retry"));
         await c.WaitRunAsync(run, "Succeeded");
         Assert.Equal(["done A 1", "bad A 1", "bad A 2", "next A 1"], c.Starts());
@@ -111,7 +111,7 @@ public class AgentRecoveryTests
         await c.WaitJobAsync(run, "elsewhere", "Succeeded");
 
         // Simulates a crash after the process ended but before the result was acknowledged: the local journal has the answer.
-        var id = await c.QueryAsync<Guid>("SELECT CommandId FROM DispatchCommands WHERE JobId = 'acked'");
+        var id = await c.QueryAsync<Guid>("SELECT CommandId FROM Tockoo_DispatchCommands WHERE JobId = 'acked'");
         File.WriteAllText(Path.Combine(c.Dir, "state-A", $"{id:N}.json"), """{"result":{"outcome":"succeeded","exitCode":0,"logsTruncated":false}}""");
         await c.StartAsync("A", "Agent");
         await c.WaitJobAsync(run, "acked", "Succeeded");
@@ -183,7 +183,7 @@ public class AgentRecoveryTests
         {
             await busy.OpenAsync();
             await using var tx = busy.BeginTransaction();
-            await new SqlCommand("UPDATE DagRuns SET Status = Status; UPDATE JobRuns SET Status = Status; UPDATE JobAttempts SET Status = Status; UPDATE DispatchCommands SET Status = Status", busy, tx).ExecuteNonQueryAsync();
+            await new SqlCommand("UPDATE Tockoo_DagRuns SET Status = Status; UPDATE Tockoo_JobRuns SET Status = Status; UPDATE Tockoo_JobAttempts SET Status = Status; UPDATE Tockoo_DispatchCommands SET Status = Status", busy, tx).ExecuteNonQueryAsync();
             var id = (string)(await c.GetAsync("/api/runs").WaitAsync(TimeSpan.FromSeconds(3)))["items"]![0]!["runId"]!;
             foreach (var url in new[] { $"/api/runs/{id}/graph", $"/api/runs/{id}/jobs/x", "/api/dags", "/api/nodes" })
                 await c.GetAsync(url).WaitAsync(TimeSpan.FromSeconds(3));
@@ -192,8 +192,8 @@ public class AgentRecoveryTests
         // Retention removes ended runs with everything below them and names the orchestration instances to purge.
         var runs = new RunRepository(new Database(c.Sql, NullLogger<Database>.Instance));
         Assert.Empty(await runs.PurgeAsync(TimeSpan.FromDays(1), TimeSpan.FromDays(1), TimeSpan.FromDays(1), default));
-        Assert.Equal(1, await c.QueryAsync<int>("SELECT COUNT(DISTINCT RunId) FROM JobLogChunks"));
+        Assert.Equal(1, await c.QueryAsync<int>("SELECT COUNT(DISTINCT RunId) FROM Tockoo_JobLogChunks"));
         Assert.Single(await runs.PurgeAsync(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, default));
-        Assert.Equal(0, await c.QueryAsync<int>("SELECT (SELECT COUNT(*) FROM DagRuns) + (SELECT COUNT(*) FROM JobAttempts) + (SELECT COUNT(*) FROM JobLogChunks) + (SELECT COUNT(*) FROM RunEvents)"));
+        Assert.Equal(0, await c.QueryAsync<int>("SELECT (SELECT COUNT(*) FROM Tockoo_DagRuns) + (SELECT COUNT(*) FROM Tockoo_JobAttempts) + (SELECT COUNT(*) FROM Tockoo_JobLogChunks) + (SELECT COUNT(*) FROM Tockoo_RunEvents)"));
     }
 }

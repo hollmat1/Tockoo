@@ -85,7 +85,7 @@ public sealed class Cluster : IAsyncDisposable
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         if (web) await Until("host is up", async () => p.HasExited ? throw new InvalidOperationException("Host exited: " + Logs()) : (await Http.GetAsync("/health/ready")).IsSuccessStatusCode, 60);
-        if (roles.Contains("Agent")) await Until($"{node} is online", async () => await QueryAsync<int>($"SELECT COUNT(*) FROM NodeHeartbeats WHERE NodeId = '{node}' AND InstanceId LIKE '{p.Id}.%'") == 1, 60);
+        if (roles.Contains("Agent")) await Until($"{node} is online", async () => await QueryAsync<int>($"SELECT COUNT(*) FROM Tockoo_NodeHeartbeats WHERE NodeId = '{node}' AND InstanceId LIKE '{p.Id}.%'") == 1, 60);
     }
 
     /// <summary>Ends a host without warning, like a crash or power loss. Its child processes are deliberately left alone.</summary>

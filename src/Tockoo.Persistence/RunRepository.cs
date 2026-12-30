@@ -76,7 +76,7 @@ public sealed class RunRepository(Database db) : IRunRepository
     private const string TerminalStates = "('Succeeded','CompletedWithFailures','Failed','Cancelled')";
 
     public static Task AddEventAsync(SqlConnection c, SqlTransaction tx, string runId, RunEvent e) => c.ExecuteAsync(
-        "INSERT RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, @Kind, @json, SYSUTCDATETIME())", new { runId, e.Kind, json = Json(e) }, tx);
+        "INSERT Tockoo_RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, @Kind, @json, SYSUTCDATETIME())", new { runId, e.Kind, json = Json(e) }, tx);
 
     // ---- operator operations -------------------------------------------------------------------------------------
 
@@ -85,11 +85,11 @@ public sealed class RunRepository(Database db) : IRunRepository
         // A second copy of the same request waits here until the first has committed.
         await LockAsync(c, tx, "op-" + op.Id);
         var prior = await c.QuerySingleOrDefaultAsync<(string RequestHash, string ResultJson)?>(
-            "SELECT RequestHash, ResultJson FROM IdempotencyRecords WHERE OperationId = @Id", new { op.Id }, tx);
+            "SELECT RequestHash, ResultJson FROM Tockoo_IdempotencyRecords WHERE OperationId = @Id", new { op.Id }, tx);
         if (prior is { } p)
             return p.RequestHash == op.RequestHash ? Parse<T>(p.ResultJson) : throw new ConflictException("This Idempotency-Key was already used for a different request.");
         var result = await work(c, tx);
-        await c.ExecuteAsync("INSERT IdempotencyRecords VALUES(@Id, @RequestHash, @json, SYSUTCDATETIME())", new { op.Id, op.RequestHash, json = Json(result) }, tx);
+        await c.ExecuteAsync("INSERT Tockoo_IdempotencyRecords VALUES(@Id, @RequestHash, @json, SYSUTCDATETIME())", new { op.Id, op.RequestHash, json = Json(result) }, tx);
         await InsertAuditAsync(c, tx, op.Actor, op.Action, op.Target, metadata);
         return result;
     }, ct);
@@ -99,7 +99,7 @@ public sealed class RunRepository(Database db) : IRunRepository
         "DECLARE @r int; EXEC @r = sp_getapplock @name, 'Exclusive', 'Transaction', 20000; IF @r < 0 THROW 50000, 'Timed out waiting for a concurrent request.', 1;", new { name }, tx);
 
     private static Task InsertAuditAsync(SqlConnection c, SqlTransaction? tx, string actor, string action, string target, object? metadata) => c.ExecuteAsync(
-        "INSERT AuditEvents(Actor, Action, Target, TimestampUtc, Metadata) VALUES(@actor, @action, @target, SYSUTCDATETIME(), @json)",
+        "INSERT Tockoo_AuditEvents(Actor, Action, Target, TimestampUtc, Metadata) VALUES(@actor, @action, @target, SYSUTCDATETIME(), @json)",
         new { actor, action, target, json = metadata is null ? null : Json(metadata) }, tx);
 
     public Task AuditAsync(string actor, string action, string target, object? metadata, CancellationToken ct) =>
@@ -115,20 +115,20 @@ public sealed class RunRepository(Database db) : IRunRepository
         {
             await LockAsync(c, tx, $"pin-{DagParser.Hash($"{dag.DagId}/{dag.Revision}".ToLowerInvariant())}");
             var pinned = await c.QuerySingleOrDefaultAsync<string>(
-                "SELECT ContentHash FROM DagRevisionPins WHERE DagId = @DagId AND Revision = @Revision", new { dag.DagId, dag.Revision }, tx);
-            if (pinned is null) await c.ExecuteAsync("INSERT DagRevisionPins VALUES(@DagId, @Revision, @hash)", new { dag.DagId, dag.Revision, hash }, tx);
+                "SELECT ContentHash FROM Tockoo_DagRevisionPins WHERE DagId = @DagId AND Revision = @Revision", new { dag.DagId, dag.Revision }, tx);
+            if (pinned is null) await c.ExecuteAsync("INSERT Tockoo_DagRevisionPins VALUES(@DagId, @Revision, @hash)", new { dag.DagId, dag.Revision, hash }, tx);
             else if (pinned != hash)
                 throw new ConflictException($"Revision {dag.Revision} of '{dag.DagId}' has changed since it was first run. Published revisions are immutable; use a new revision.");
 
             var runId = Guid.CreateVersion7().ToString("N");
             span?.SetTag("run.id", runId).SetTag("dag.id", dag.DagId).SetTag("dag.revision", dag.Revision);
             await c.ExecuteAsync("""
-                INSERT DagRuns(RunId, DagId, Revision, ContentHash, SnapshotJson, DtfxInstanceId, Generation, AppliedSequence, Status, CreatedUtc, CreatedBy, TraceParent)
+                INSERT Tockoo_DagRuns(RunId, DagId, Revision, ContentHash, SnapshotJson, DtfxInstanceId, Generation, AppliedSequence, Status, CreatedUtc, CreatedBy, TraceParent)
                 VALUES(@runId, @DagId, @Revision, @hash, @json, @runId, 0, 0, 'Pending', SYSUTCDATETIME(), @Actor, @trace)
                 """, new { runId, dag.DagId, dag.Revision, hash, json, op.Actor, trace = span?.Id }, tx);
-            await c.ExecuteAsync("INSERT JobRuns(RunId, JobId, AssignedNode, Status, LatestAttempt, AutoAttemptsUsed, OutcomeUnknown) VALUES(@runId, @Id, @Node, 'Pending', 0, 0, 0)",
+            await c.ExecuteAsync("INSERT Tockoo_JobRuns(RunId, JobId, AssignedNode, Status, LatestAttempt, AutoAttemptsUsed, OutcomeUnknown) VALUES(@runId, @Id, @Node, 'Pending', 0, 0, 0)",
                 dag.Jobs.Select(j => new { runId, j.Id, j.Node }), tx);
-            await c.ExecuteAsync("INSERT RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, 'Start', @input, SYSUTCDATETIME())",
+            await c.ExecuteAsync("INSERT Tockoo_RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, 'Start', @input, SYSUTCDATETIME())",
                 new { runId, input = Json(new RunInput(runId, 0, dag)) }, tx);
             created = true;
             return runId;
@@ -140,12 +140,12 @@ public sealed class RunRepository(Database db) : IRunRepository
     private sealed record RunRow(string Status, int Generation, long AppliedSequence, string SnapshotJson, string? TraceParent, bool CancelRequested);
 
     private static async Task<RunRow> LockRunAsync(SqlConnection c, SqlTransaction tx, string runId) =>
-        await c.QuerySingleOrDefaultAsync<RunRow>("SELECT Status, Generation, AppliedSequence, SnapshotJson, TraceParent, CancelRequested FROM DagRuns WITH (UPDLOCK) WHERE RunId = @runId", new { runId }, tx)
+        await c.QuerySingleOrDefaultAsync<RunRow>("SELECT Status, Generation, AppliedSequence, SnapshotJson, TraceParent, CancelRequested FROM Tockoo_DagRuns WITH (UPDLOCK) WHERE RunId = @runId", new { runId }, tx)
         ?? throw new NotFoundException($"Run '{runId}' does not exist.");
 
     private static async Task<(JobState State, int Attempt, bool Unknown)> JobAsync(SqlConnection c, SqlTransaction tx, string runId, string jobId)
     {
-        var j = await c.QuerySingleOrDefaultAsync<(string, int, bool)?>("SELECT Status, LatestAttempt, OutcomeUnknown FROM JobRuns WHERE RunId = @runId AND JobId = @jobId", new { runId, jobId }, tx)
+        var j = await c.QuerySingleOrDefaultAsync<(string, int, bool)?>("SELECT Status, LatestAttempt, OutcomeUnknown FROM Tockoo_JobRuns WHERE RunId = @runId AND JobId = @jobId", new { runId, jobId }, tx)
             ?? throw new NotFoundException($"Job '{jobId}' does not exist in this run.");
         return (Enum.Parse<JobState>(j.Item1), j.Item2, j.Item3);
     }
@@ -185,7 +185,7 @@ public sealed class RunRepository(Database db) : IRunRepository
         var run = await LockRunAsync(c, tx, runId);
         if (Enum.Parse<RunState>(run.Status).IsTerminal()) throw new ConflictException("The run has already ended.");
         Trace("operator.cancel", run, runId);
-        await c.ExecuteAsync("UPDATE DagRuns SET CancelRequested = 1 WHERE RunId = @runId", new { runId }, tx);
+        await c.ExecuteAsync("UPDATE Tockoo_DagRuns SET CancelRequested = 1 WHERE RunId = @runId", new { runId }, tx);
         await AddEventAsync(c, tx, runId, new RunEvent(RunEventKinds.CancelRun));
         return true;
     }, ct);
@@ -211,11 +211,11 @@ public sealed class RunRepository(Database db) : IRunRepository
 
         var runId = plan.RunId;
         // Do not close a run while an accepted operator action is still on its way to the orchestration.
-        var more = terminal && await c.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM RunEvents WHERE RunId = @runId AND EventId > @seenEventId AND Kind IN {OperatorKinds}", new { runId, seenEventId }, tx) > 0;
+        var more = terminal && await c.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM Tockoo_RunEvents WHERE RunId = @runId AND EventId > @seenEventId AND Kind IN {OperatorKinds}", new { runId, seenEventId }, tx) > 0;
 
         foreach (var j in plan.Changes)
             await c.ExecuteAsync("""
-                UPDATE JobRuns SET
+                UPDATE Tockoo_JobRuns SET
                   Status = CASE WHEN @state = 'Dispatched' AND Status = 'Running' AND LatestAttempt = @Attempt THEN Status ELSE @state END,
                   EndedUtc = CASE WHEN @state IN ('Succeeded','Failed','Skipped','Cancelled') THEN SYSUTCDATETIME() END,
                   LatestAttempt = @Attempt, AutoAttemptsUsed = @AutoAttemptsUsed, OutcomeUnknown = @OutcomeUnknown
@@ -234,10 +234,10 @@ public sealed class RunRepository(Database db) : IRunRepository
                 var payload = Json(job);
                 // A retry after an unknown outcome gives up on the old command; its agent will stop it if it is still there.
                 await c.ExecuteAsync("""
-                    UPDATE DispatchCommands SET Status = 'Abandoned', CancelRequested = 1 WHERE RunId = @runId AND JobId = @id AND Status IN ('Queued','Claimed','Running');
-                    UPDATE JobAttempts SET Status = 'Unknown', EndedUtc = SYSUTCDATETIME() WHERE RunId = @runId AND JobId = @id AND Attempt < @attempt AND EndedUtc IS NULL;
-                    INSERT JobAttempts(RunId, JobId, Attempt, CorrelationId, TraceId, Status, QueuedUtc) VALUES(@runId, @id, @attempt, @correlationId, @traceId, 'Queued', SYSUTCDATETIME());
-                    INSERT DispatchCommands(CommandId, RunId, JobId, Attempt, TargetNode, Status, PayloadJson, PayloadHash, TraceParent, CreatedUtc)
+                    UPDATE Tockoo_DispatchCommands SET Status = 'Abandoned', CancelRequested = 1 WHERE RunId = @runId AND JobId = @id AND Status IN ('Queued','Claimed','Running');
+                    UPDATE Tockoo_JobAttempts SET Status = 'Unknown', EndedUtc = SYSUTCDATETIME() WHERE RunId = @runId AND JobId = @id AND Attempt < @attempt AND EndedUtc IS NULL;
+                    INSERT Tockoo_JobAttempts(RunId, JobId, Attempt, CorrelationId, TraceId, Status, QueuedUtc) VALUES(@runId, @id, @attempt, @correlationId, @traceId, 'Queued', SYSUTCDATETIME());
+                    INSERT Tockoo_DispatchCommands(CommandId, RunId, JobId, Attempt, TargetNode, Status, PayloadJson, PayloadHash, TraceParent, CreatedUtc)
                     VALUES(@commandId, @runId, @id, @attempt, @Node, 'Queued', @payload, @hash, @parent, SYSUTCDATETIME());
                     """, new { runId, id, attempt, correlationId, traceId = span?.TraceId.ToString(), commandId = Guid.NewGuid(), job.Node, payload, hash = DagParser.Hash(payload), parent = span?.Id ?? run.TraceParent }, tx);
                 SchedulerTelemetry.JobsDispatched.Add(1, new KeyValuePair<string, object?>("node.id", job.Node));
@@ -248,18 +248,18 @@ public sealed class RunRepository(Database db) : IRunRepository
         {
             // Commands nobody has started end here; started ones are stopped by their agent.
             var ended = await c.QueryAsync<(string JobId, int Attempt)>("""
-                UPDATE DispatchCommands SET CancelRequested = 1 WHERE RunId = @runId AND Status IN ('Claimed','Running');
-                UPDATE DispatchCommands SET Status = 'Cancelled' OUTPUT inserted.JobId, inserted.Attempt WHERE RunId = @runId AND Status = 'Queued';
+                UPDATE Tockoo_DispatchCommands SET CancelRequested = 1 WHERE RunId = @runId AND Status IN ('Claimed','Running');
+                UPDATE Tockoo_DispatchCommands SET Status = 'Cancelled' OUTPUT inserted.JobId, inserted.Attempt WHERE RunId = @runId AND Status = 'Queued';
                 """, new { runId }, tx);
             foreach (var (jobId, attempt) in ended.ToList())
             {
-                await c.ExecuteAsync("UPDATE JobAttempts SET Status = 'Cancelled', EndedUtc = SYSUTCDATETIME() WHERE RunId = @runId AND JobId = @jobId AND Attempt = @attempt", new { runId, jobId, attempt }, tx);
+                await c.ExecuteAsync("UPDATE Tockoo_JobAttempts SET Status = 'Cancelled', EndedUtc = SYSUTCDATETIME() WHERE RunId = @runId AND JobId = @jobId AND Attempt = @attempt", new { runId, jobId, attempt }, tx);
                 await AddEventAsync(c, tx, runId, new RunEvent(RunEventKinds.JobCompleted, jobId, attempt, AttemptOutcome.Cancelled));
             }
         }
         var status = more ? RunState.Running : plan.RunState;
         await c.ExecuteAsync("""
-            UPDATE DagRuns SET Status = @status, AppliedSequence = @Sequence, StartedUtc = COALESCE(StartedUtc, SYSUTCDATETIME()),
+            UPDATE Tockoo_DagRuns SET Status = @status, AppliedSequence = @Sequence, StartedUtc = COALESCE(StartedUtc, SYSUTCDATETIME()),
               EndedUtc = CASE WHEN @ended = 1 THEN SYSUTCDATETIME() END WHERE RunId = @runId
             """, new { runId, status = status.ToString(), plan.Sequence, ended = status.IsTerminal() }, tx);
         if (status.IsTerminal())
@@ -277,7 +277,7 @@ public sealed class RunRepository(Database db) : IRunRepository
         {
             var events = (await c.QueryAsync<PendingEvent>("""
                 SELECT TOP 200 e.EventId, e.RunId, e.Kind, e.PayloadJson, r.DtfxInstanceId InstanceId, r.Generation
-                FROM RunEvents e JOIN DagRuns r ON r.RunId = e.RunId WHERE e.DeliveredUtc IS NULL ORDER BY e.EventId
+                FROM Tockoo_RunEvents e JOIN Tockoo_DagRuns r ON r.RunId = e.RunId WHERE e.DeliveredUtc IS NULL ORDER BY e.EventId
                 """)).ToList();
             var failed = new HashSet<string>();
             var delivered = 0;
@@ -287,7 +287,7 @@ public sealed class RunRepository(Database db) : IRunRepository
                 try
                 {
                     await deliver(e);
-                    await c.ExecuteAsync("UPDATE RunEvents SET DeliveredUtc = SYSUTCDATETIME() WHERE EventId = @EventId", new { e.EventId });
+                    await c.ExecuteAsync("UPDATE Tockoo_RunEvents SET DeliveredUtc = SYSUTCDATETIME() WHERE EventId = @EventId", new { e.EventId });
                     delivered++;
                 }
                 catch (Exception x) when (x is not OperationCanceledException) { failed.Add(e.RunId); onError(e, x); }
@@ -312,31 +312,31 @@ public sealed class RunRepository(Database db) : IRunRepository
     {
         var rows = (await c.QueryAsync<(string JobId, string Status, int Attempt, int Auto, bool Unknown, string? AttemptStatus)>("""
             SELECT j.JobId, j.Status, j.LatestAttempt, j.AutoAttemptsUsed, j.OutcomeUnknown, a.Status
-            FROM JobRuns j LEFT JOIN JobAttempts a ON a.RunId = j.RunId AND a.JobId = j.JobId AND a.Attempt = j.LatestAttempt WHERE j.RunId = @runId
+            FROM Tockoo_JobRuns j LEFT JOIN Tockoo_JobAttempts a ON a.RunId = j.RunId AND a.JobId = j.JobId AND a.Attempt = j.LatestAttempt WHERE j.RunId = @runId
             """, new { runId }, tx)).ToList();
         var seeds = rows.Select(r => new JobSeed(r.JobId, Enum.Parse<JobState>(r.Status), r.Attempt, r.Auto, r.Unknown)).ToList();
         // Results that reached the old instance but were never acted on.
         var events = rows.Where(r => Enum.Parse<JobState>(r.Status).IsInFlight() && Enum.TryParse<AttemptOutcome>(r.AttemptStatus, out _))
             .Select(r => new RunEvent(RunEventKinds.JobCompleted, r.JobId, r.Attempt, Enum.Parse<AttemptOutcome>(r.AttemptStatus!))).ToList();
         // Events still in the outbox would be sent to an instance that does not exist yet, so hand them over directly.
-        events.AddRange((await c.QueryAsync<string>("UPDATE RunEvents SET DeliveredUtc = SYSUTCDATETIME() OUTPUT inserted.PayloadJson WHERE RunId = @runId AND DeliveredUtc IS NULL AND Kind <> 'Start'", new { runId }, tx)).Select(Parse<RunEvent>));
+        events.AddRange((await c.QueryAsync<string>("UPDATE Tockoo_RunEvents SET DeliveredUtc = SYSUTCDATETIME() OUTPUT inserted.PayloadJson WHERE RunId = @runId AND DeliveredUtc IS NULL AND Kind <> 'Start'", new { runId }, tx)).Select(Parse<RunEvent>));
         if (extra is not null) events.Add(extra);
         var generation = run.Generation + 1;
         var input = new RunInput(runId, generation, Parse<DagDefinition>(run.SnapshotJson), seeds, events);
         await c.ExecuteAsync("""
-            UPDATE DagRuns SET Generation = @generation, DtfxInstanceId = @instance, AppliedSequence = 0, Status = 'Running', EndedUtc = NULL WHERE RunId = @runId;
-            INSERT RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, 'Start', @input, SYSUTCDATETIME());
+            UPDATE Tockoo_DagRuns SET Generation = @generation, DtfxInstanceId = @instance, AppliedSequence = 0, Status = 'Running', EndedUtc = NULL WHERE RunId = @runId;
+            INSERT Tockoo_RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, 'Start', @input, SYSUTCDATETIME());
             """, new { runId, generation, instance = InstanceId(runId, generation), input = Json(input) }, tx);
     }
 
     public Task<IReadOnlyList<RunRef>> ActiveRunsAsync(CancellationToken ct) => ListAsync<RunRef>($"""
-        SELECT r.RunId, r.DtfxInstanceId InstanceId FROM DagRuns r WHERE r.Status NOT IN {TerminalStates} AND r.Status <> 'Pending'
-          AND NOT EXISTS(SELECT 1 FROM RunEvents e WHERE e.RunId = r.RunId AND e.Kind = 'Start' AND e.DeliveredUtc IS NULL)
+        SELECT r.RunId, r.DtfxInstanceId InstanceId FROM Tockoo_DagRuns r WHERE r.Status NOT IN {TerminalStates} AND r.Status <> 'Pending'
+          AND NOT EXISTS(SELECT 1 FROM Tockoo_RunEvents e WHERE e.RunId = r.RunId AND e.Kind = 'Start' AND e.DeliveredUtc IS NULL)
         """, null, ct);
 
     public Task FlagOrphanedRunAsync(string runId, string reason, CancellationToken ct) => db.TransactAsync(async (c, tx) =>
     {
-        var changed = await c.ExecuteAsync($"UPDATE DagRuns SET Status = 'WaitingForIntervention' WHERE RunId = @runId AND Status = 'Running'", new { runId }, tx);
+        var changed = await c.ExecuteAsync($"UPDATE Tockoo_DagRuns SET Status = 'WaitingForIntervention' WHERE RunId = @runId AND Status = 'Running'", new { runId }, tx);
         if (changed > 0) await InsertAuditAsync(c, tx, "system", "OrchestrationLost", runId, new { reason });
         return 0;
     }, ct);
@@ -348,9 +348,9 @@ public sealed class RunRepository(Database db) : IRunRepository
 
     private const string SummaryColumns = """
         r.RunId, r.DagId, r.Revision, r.Status, r.CancelRequested, r.CreatedUtc, r.StartedUtc, r.EndedUtc, r.CreatedBy, r.TraceParent,
-        (SELECT COUNT(*) FROM JobRuns j WHERE j.RunId = r.RunId AND j.Status = 'Failed') FailedJobs,
-        (SELECT COUNT(*) FROM JobRuns j WHERE j.RunId = r.RunId AND j.Status = 'Succeeded') SucceededJobs,
-        (SELECT COUNT(*) FROM JobRuns j WHERE j.RunId = r.RunId) TotalJobs
+        (SELECT COUNT(*) FROM Tockoo_JobRuns j WHERE j.RunId = r.RunId AND j.Status = 'Failed') FailedJobs,
+        (SELECT COUNT(*) FROM Tockoo_JobRuns j WHERE j.RunId = r.RunId AND j.Status = 'Succeeded') SucceededJobs,
+        (SELECT COUNT(*) FROM Tockoo_JobRuns j WHERE j.RunId = r.RunId) TotalJobs
         """;
 
     public async Task<(IReadOnlyList<RunSummary> Items, string? Next)> ListRunsAsync(string? dagId, string? status, string? search, string? cursor, int pageSize, CancellationToken ct)
@@ -363,9 +363,9 @@ public sealed class RunRepository(Database db) : IRunRepository
             (before, beforeId) = (new DateTime(ticks, DateTimeKind.Utc), p[1]);
         }
         var items = await ListAsync<RunSummary>($"""
-            SELECT TOP (@take) {SummaryColumns} FROM DagRuns r
+            SELECT TOP (@take) {SummaryColumns} FROM Tockoo_DagRuns r
             WHERE (@dagId IS NULL OR r.DagId = @dagId) AND (@status IS NULL OR r.Status = @status)
-              AND (@search IS NULL OR r.RunId = @search OR EXISTS(SELECT 1 FROM JobAttempts a WHERE a.CorrelationId = @search AND a.RunId = r.RunId))
+              AND (@search IS NULL OR r.RunId = @search OR EXISTS(SELECT 1 FROM Tockoo_JobAttempts a WHERE a.CorrelationId = @search AND a.RunId = r.RunId))
               AND (@before IS NULL OR r.CreatedUtc < @before OR (r.CreatedUtc = @before AND r.RunId < @beforeId))
             ORDER BY r.CreatedUtc DESC, r.RunId DESC OPTION (RECOMPILE)
             """, new { take = pageSize + 1, dagId = Blank(dagId), status = Blank(status), search = Blank(search), before, beforeId }, ct);
@@ -376,37 +376,37 @@ public sealed class RunRepository(Database db) : IRunRepository
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     public Task<IReadOnlyList<RunSummary>> LastRunsAsync(CancellationToken ct) => ListAsync<RunSummary>(
-        $"SELECT {SummaryColumns} FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY DagId ORDER BY CreatedUtc DESC) n FROM DagRuns) r WHERE r.n = 1", null, ct);
+        $"SELECT {SummaryColumns} FROM (SELECT *, ROW_NUMBER() OVER(PARTITION BY DagId ORDER BY CreatedUtc DESC) n FROM Tockoo_DagRuns) r WHERE r.n = 1", null, ct);
 
     public Task<RunSummary?> GetRunAsync(string runId, CancellationToken ct) =>
-        db.ReadAsync((c, tx) => c.QuerySingleOrDefaultAsync<RunSummary>($"SELECT {SummaryColumns} FROM DagRuns r WHERE r.RunId = @runId", new { runId }, tx), ct);
+        db.ReadAsync((c, tx) => c.QuerySingleOrDefaultAsync<RunSummary>($"SELECT {SummaryColumns} FROM Tockoo_DagRuns r WHERE r.RunId = @runId", new { runId }, tx), ct);
 
     public async Task<DagDefinition?> GetSnapshotAsync(string runId, CancellationToken ct) =>
-        await db.ReadAsync((c, tx) => c.QuerySingleOrDefaultAsync<string>("SELECT SnapshotJson FROM DagRuns WHERE RunId = @runId", new { runId }, tx), ct) is { } json ? Parse<DagDefinition>(json) : null;
+        await db.ReadAsync((c, tx) => c.QuerySingleOrDefaultAsync<string>("SELECT SnapshotJson FROM Tockoo_DagRuns WHERE RunId = @runId", new { runId }, tx), ct) is { } json ? Parse<DagDefinition>(json) : null;
 
     public Task<IReadOnlyList<JobRow>> GetJobsAsync(string runId, CancellationToken ct) => ListAsync<JobRow>("""
         SELECT j.JobId, j.AssignedNode, j.Status, j.StartedUtc, j.EndedUtc, j.LatestAttempt, j.AutoAttemptsUsed, j.OutcomeUnknown, j.LastExitCode,
           a.CorrelationId, a.TraceId, a.Status AttemptStatus,
           CASE WHEN d.OutcomeUnknown = 1 AND d.Status IN ('Claimed','Running') THEN 'ExecutionUnknown'
-               WHEN d.Status = 'Queued' AND NOT EXISTS(SELECT 1 FROM NodeHeartbeats n WHERE n.NodeId = d.TargetNode AND n.Status = 'Online' AND n.LastSeenUtc > DATEADD(second, -60, SYSUTCDATETIME())) THEN 'NodeUnavailable'
+               WHEN d.Status = 'Queued' AND NOT EXISTS(SELECT 1 FROM Tockoo_NodeHeartbeats n WHERE n.NodeId = d.TargetNode AND n.Status = 'Online' AND n.LastSeenUtc > DATEADD(second, -60, SYSUTCDATETIME())) THEN 'NodeUnavailable'
                WHEN d.Status = 'Queued' THEN 'QueuedForNode' ELSE d.Status END DispatchStatus
-        FROM JobRuns j LEFT JOIN JobAttempts a ON a.RunId = j.RunId AND a.JobId = j.JobId AND a.Attempt = j.LatestAttempt
-          LEFT JOIN DispatchCommands d ON d.RunId = j.RunId AND d.JobId = j.JobId AND d.Attempt = j.LatestAttempt
+        FROM Tockoo_JobRuns j LEFT JOIN Tockoo_JobAttempts a ON a.RunId = j.RunId AND a.JobId = j.JobId AND a.Attempt = j.LatestAttempt
+          LEFT JOIN Tockoo_DispatchCommands d ON d.RunId = j.RunId AND d.JobId = j.JobId AND d.Attempt = j.LatestAttempt
         WHERE j.RunId = @runId
         """, new { runId }, ct);
 
     public Task<IReadOnlyList<AttemptRow>> GetAttemptsAsync(string runId, string jobId, CancellationToken ct) => ListAsync<AttemptRow>("""
         SELECT Attempt, CorrelationId, TraceId, SpanId, ActualNode, Status, ExitCode, QueuedUtc, StartedUtc, EndedUtc, ErrorSummary, LogsTruncated
-        FROM JobAttempts WHERE RunId = @runId AND JobId = @jobId ORDER BY Attempt DESC
+        FROM Tockoo_JobAttempts WHERE RunId = @runId AND JobId = @jobId ORDER BY Attempt DESC
         """, new { runId, jobId }, ct);
 
     public Task<IReadOnlyList<LogRow>> GetLogsAsync(string runId, string jobId, int attempt, string stream, int after, int take, CancellationToken ct) => ListAsync<LogRow>("""
-        SELECT TOP (@take) Sequence, Content, TimestampUtc FROM JobLogChunks
+        SELECT TOP (@take) Sequence, Content, TimestampUtc FROM Tockoo_JobLogChunks
         WHERE RunId = @runId AND JobId = @jobId AND Attempt = @attempt AND Stream = @stream AND Sequence > @after ORDER BY Sequence
         """, new { runId, jobId, attempt, stream, after, take }, ct);
 
     public Task<IReadOnlyList<AuditRow>> GetAuditAsync(string? target, int take, CancellationToken ct) => ListAsync<AuditRow>(
-        "SELECT TOP (@take) Id, Actor, Action, Target, TimestampUtc, Metadata FROM AuditEvents WHERE @target IS NULL OR Target = @target OR Target LIKE @target + '/%' ORDER BY Id DESC",
+        "SELECT TOP (@take) Id, Actor, Action, Target, TimestampUtc, Metadata FROM Tockoo_AuditEvents WHERE @target IS NULL OR Target = @target OR Target LIKE @target + '/%' ORDER BY Id DESC",
         new { target = Blank(target), take }, ct);
 
     public async Task<IReadOnlyList<string>> PurgeAsync(TimeSpan runs, TimeSpan logs, TimeSpan audit, CancellationToken ct)
@@ -414,12 +414,12 @@ public sealed class RunRepository(Database db) : IRunRepository
         var a = new { runs = (int)runs.TotalHours, logs = (int)logs.TotalHours, audit = (int)audit.TotalHours };
         // Small batches, so a purge never holds long locks.
         await db.QueryAsync(c => c.ExecuteAsync(new CommandDefinition($"""
-            DELETE TOP (5000) l FROM JobLogChunks l JOIN DagRuns r ON r.RunId = l.RunId WHERE r.Status IN {TerminalStates} AND r.EndedUtc < DATEADD(hour, -@logs, SYSUTCDATETIME());
-            DELETE TOP (5000) FROM AuditEvents WHERE TimestampUtc < DATEADD(hour, -@audit, SYSUTCDATETIME());
-            DELETE TOP (5000) FROM IdempotencyRecords WHERE CreatedUtc < DATEADD(day, -7, SYSUTCDATETIME());
+            DELETE TOP (5000) l FROM Tockoo_JobLogChunks l JOIN Tockoo_DagRuns r ON r.RunId = l.RunId WHERE r.Status IN {TerminalStates} AND r.EndedUtc < DATEADD(hour, -@logs, SYSUTCDATETIME());
+            DELETE TOP (5000) FROM Tockoo_AuditEvents WHERE TimestampUtc < DATEADD(hour, -@audit, SYSUTCDATETIME());
+            DELETE TOP (5000) FROM Tockoo_IdempotencyRecords WHERE CreatedUtc < DATEADD(day, -7, SYSUTCDATETIME());
             """, a, cancellationToken: ct)), ct);
         var gone = await db.QueryAsync(c => c.QueryAsync<(string RunId, int Generation)>(new CommandDefinition($"""
-            DELETE TOP (50) FROM DagRuns OUTPUT deleted.RunId, deleted.Generation WHERE Status IN {TerminalStates} AND EndedUtc < DATEADD(hour, -@runs, SYSUTCDATETIME())
+            DELETE TOP (50) FROM Tockoo_DagRuns OUTPUT deleted.RunId, deleted.Generation WHERE Status IN {TerminalStates} AND EndedUtc < DATEADD(hour, -@runs, SYSUTCDATETIME())
             """, a, cancellationToken: ct)), ct);
         return [.. gone.SelectMany(g => Enumerable.Range(0, g.Generation + 1).Select(n => InstanceId(g.RunId, n)))];
     }

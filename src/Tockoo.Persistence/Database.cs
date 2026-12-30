@@ -70,10 +70,10 @@ public sealed class Database(string connectionString, ILogger<Database> log)
         await c.ExecuteAsync("""
             DECLARE @r int; EXEC @r = sp_getapplock 'scheduler-schema', 'Exclusive', 'Transaction', 60000;
             IF @r < 0 THROW 50000, 'Could not lock the schema for migration.', 1;
-            IF OBJECT_ID('SchemaVersions') IS NULL
-              CREATE TABLE SchemaVersions(Component varchar(20) NOT NULL, Version int NOT NULL, AppliedUtc datetime2(3) NOT NULL, PRIMARY KEY(Component, Version));
+            IF OBJECT_ID('Tockoo_SchemaVersions') IS NULL
+              CREATE TABLE Tockoo_SchemaVersions(Component nvarchar(20) NOT NULL, Version int NOT NULL, AppliedUtc datetime2(3) NOT NULL, PRIMARY KEY(Component, Version));
             """, transaction: tx);
-        var current = await c.ExecuteScalarAsync<int?>("SELECT MAX(Version) FROM SchemaVersions WHERE Component = @component", new { component }, tx) ?? 0;
+        var current = await c.ExecuteScalarAsync<int?>("SELECT MAX(Version) FROM Tockoo_SchemaVersions WHERE Component = @component", new { component }, tx) ?? 0;
         var asm = Assembly.GetExecutingAssembly();
         var scripts = asm.GetManifestResourceNames()
             .Select(n => (Name: n, Parts: n.Split('.')))
@@ -86,7 +86,7 @@ public sealed class Database(string connectionString, ILogger<Database> log)
             if (!apply) throw new InvalidOperationException($"Database schema '{component}' needs version {s.Version} and Database:AutoMigrate is off.");
             using var reader = new StreamReader(asm.GetManifestResourceStream(s.Name)!);
             await c.ExecuteAsync(await reader.ReadToEndAsync(ct), transaction: tx);
-            await c.ExecuteAsync("INSERT SchemaVersions VALUES(@component, @Version, SYSUTCDATETIME())", new { component, s.Version }, tx);
+            await c.ExecuteAsync("INSERT Tockoo_SchemaVersions VALUES(@component, @Version, SYSUTCDATETIME())", new { component, s.Version }, tx);
             log.LogInformation("Applied schema {Component} version {Version}", component, s.Version);
         }
         await tx.CommitAsync(ct);

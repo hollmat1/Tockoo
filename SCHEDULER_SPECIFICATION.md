@@ -190,14 +190,14 @@ Use interfaces/factories, e.g. `IOrchestrationBackendFactory`, `IDagDefinitionRe
 
 ### Application-owned schema (conceptual)
 
-- `DagDefinitions(dagId, revision, schemaVersion, contentHash, json, status, createdUtc, publishedUtc)`
-- `DagRuns(runId, dagId, revision, snapshotJson, dtfxInstanceId, status, startedUtc, endedUtc, createdBy)`
-- `JobRuns(runId, jobId, assignedNode, status, startedUtc, endedUtc, latestAttempt, lastExitCode)`
-- `JobAttempts(runId, jobId, attempt, correlationId, traceId, spanId, actualNode, status, exitCode, startedUtc, endedUtc, errorSummary)`
-- `JobLogChunks(runId, jobId, attempt, stream, sequence, content, timestampUtc)` (or Blob references for large logs)
-- `DispatchCommands(commandId, runId, jobId, attempt, targetNode, status, leaseOwner, leaseUntilUtc, payloadHash)`
-- `NodeHeartbeats(nodeId, lastSeenUtc, version, capabilities, status)`
-- `AuditEvents(id, actor, action, target, timestampUtc, metadata)`
+- `Tockoo_DagDefinitions(dagId, revision, schemaVersion, contentHash, json, status, createdUtc, publishedUtc)`
+- `Tockoo_DagRuns(runId, dagId, revision, snapshotJson, dtfxInstanceId, status, startedUtc, endedUtc, createdBy)`
+- `Tockoo_JobRuns(runId, jobId, assignedNode, status, startedUtc, endedUtc, latestAttempt, lastExitCode)`
+- `Tockoo_JobAttempts(runId, jobId, attempt, correlationId, traceId, spanId, actualNode, status, exitCode, startedUtc, endedUtc, errorSummary)`
+- `Tockoo_JobLogChunks(runId, jobId, attempt, stream, sequence, content, timestampUtc)` (or Blob references for large logs)
+- `Tockoo_DispatchCommands(commandId, runId, jobId, attempt, targetNode, status, leaseOwner, leaseUntilUtc, payloadHash)`
+- `Tockoo_NodeHeartbeats(nodeId, lastSeenUtc, version, capabilities, status)`
+- `Tockoo_AuditEvents(id, actor, action, target, timestampUtc, metadata)`
 
 Apply appropriate indexes and retention. Use unique keys on `(runId, jobId, attempt)` and `commandId`. All status changes must be concurrency-safe. Store secrets only in a secret provider, not DAG JSON.
 

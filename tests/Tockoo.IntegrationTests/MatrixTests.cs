@@ -14,7 +14,7 @@ public abstract class MatrixTests(string backend)
     {
         await using var c = new Cluster { Backend = backend, Source = source };
         await Task.WhenAll(c.StartAsync("NodeA", "Web,Orchestrator,Agent"), StartB());
-        async Task StartB() { await c.Until("schema exists", async () => await c.QueryAsync<int>("SELECT COUNT(*) FROM NodeHeartbeats") > 0, 60); await c.StartAsync("NodeB", "Agent"); }
+        async Task StartB() { await c.Until("schema exists", async () => await c.QueryAsync<int>("SELECT COUNT(*) FROM Tockoo_NodeHeartbeats") > 0, 60); await c.StartAsync("NodeB", "Agent"); }
 
         Assert.Contains("<title>Tockoo", await c.Http.GetStringAsync("/"));
         var run = await c.PublishAndRunAsync("mixed",

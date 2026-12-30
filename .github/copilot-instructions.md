@@ -1,7 +1,7 @@
 - `SCHEDULER_SPECIFICATION.md` is the requirements baseline; record deviations in `docs/decisions/README.md`.
 - Namespaces and projects are `Tockoo.*`.
 - `SchedulingEngine` and `DagRunOrchestration` must stay deterministic: no I/O, clock, randomness or configuration.
-- Agents and the API never talk to DTFx. Use the `RunEvents` outbox in the same transaction as the state change.
+- Agents and the API never talk to DTFx. Use the `Tockoo_RunEvents` outbox in the same transaction as the state change.
 - Schema changes are new numbered scripts in `src/Tockoo.Persistence/Schema`; never edit an applied one.
 - Never build shell commands from text. Never render job output as HTML.
 - Run `dotnet test` with `TOCKOO_TEST_SQL` set and Azurite running before calling something done.

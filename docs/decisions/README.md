@@ -14,3 +14,4 @@
 | 10 | .NET 10 (LTS). | Longest support available for the stable provider packages. |
 | 11 | `Database:AutoMigrate` is on by default. | Simple upgrades. Turn it off where the service account may not change the schema. |
 | 12 | Reads for the dashboard use snapshot isolation; startup turns on `ALLOW_SNAPSHOT_ISOLATION`. | Lock-based reads deadlocked with scheduling steps and stalled runs for five seconds. |
+| 13 | Every table, constraint and index name starts with `Tockoo_`. | The database can be shared without name clashes. DTFx keeps its own tables in the separate `dt` schema. |

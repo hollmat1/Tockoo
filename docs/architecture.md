@@ -13,7 +13,7 @@ All three in one Windows service is a supported production layout. So is one ser
 ## How a run flows
 
 1. The API stores the run, a copy of its DAG and a `Start` event in **one transaction**.
-2. The event relay creates the DTFx orchestration. All later news (results, lost leases, operator actions) reaches it through the same `RunEvents` outbox, in order and at least once.
+2. The event relay creates the DTFx orchestration. All later news (results, lost leases, operator actions) reaches it through the same `Tockoo_RunEvents` outbox, in order and at least once.
 3. The orchestration feeds events to `SchedulingEngine`, a pure state machine, and gets a plan: state changes plus jobs to dispatch.
 4. One activity applies the plan in one transaction. Plans are numbered, so repeating one has no effect.
 5. The agent whose node ID matches claims the command, runs it, and stores its result together with a `JobCompleted` event.
