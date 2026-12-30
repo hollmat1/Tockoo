@@ -13,6 +13,12 @@ const h = (tag, props = {}, ...kids) => {
 function clean(kids) { return kids.flat(Infinity).filter(k => k != null && k !== false); }
 const $ = id => document.getElementById(id);
 const main = $('main');
+const place = window.tockoo ?? {};
+if (place.environment) { $('environment').textContent = place.environment; $('environment').hidden = false; }
+if (place.theme) { // the same colour on the browser tab
+  const colour = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim();
+  document.querySelector('link[rel=icon]').href = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="${colour}"/><path d="M4 5h8M8 5v7" stroke="#fff" stroke-width="2"/></svg>`);
+}
 let me, timer, generation = 0;
 
 class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }

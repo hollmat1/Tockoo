@@ -17,6 +17,14 @@ on:
       size:
         description: VM size, or auto for the cheapest one your subscription allows
         default: auto
+      environment_name:
+        description: Name shown in the dashboard, such as DEV, TEST or PROD (deploy; empty keeps the current one)
+        default: ''
+      theme:
+        description: Colour of the dashboard (deploy)
+        type: choice
+        default: keep
+        options: [keep, default, blue, green, teal, orange, red, purple, black]
 permissions:
   contents: read
   id-token: write
@@ -33,8 +41,12 @@ jobs:
       ACTION: ${{ inputs.action }}
       HOURS: ${{ inputs.hours }}
       SIZE: ${{ inputs.size }}
+      NAME: ${{ inputs.environment_name }}
+      THEME: ${{ inputs.theme }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check the name
+        run: '[[ "$NAME" =~ ^[A-Za-z0-9._-]{0,30}$ ]] || { echo "::error::The name can have up to 30 letters, digits, dots, dashes and underscores"; exit 1; }'
       - name: Check secrets
         if: inputs.action == 'deploy' || inputs.action == 'start'
         env:
@@ -67,8 +79,11 @@ jobs:
       - name: Install or upgrade Tockoo
         if: inputs.action == 'deploy'
         run: |
+          look=()
+          [ -z "$NAME" ] || look+=("Environment=$NAME")
+          [ "$THEME" = keep ] || look+=("Theme=$THEME")
           az vm run-command invoke -g "$GROUP" -n "$VM" --command-id RunPowerShellScript --scripts @deploy/azure/setup-vm.ps1 \
-            --parameters "Repository=$GITHUB_REPOSITORY" "Commit=$GITHUB_SHA" --query "value[].message" -o tsv | tee output.txt
+            --parameters "Repository=$GITHUB_REPOSITORY" "Commit=$GITHUB_SHA" "${look[@]}" --query "value[].message" -o tsv | tee output.txt
           grep -q '^TOCKOO-READY' output.txt || { echo "::error::Tockoo was not installed. The output above says why. The VM still shuts down on time."; exit 1; }
           echo "Tockoo is installed. In the Azure portal open **tockoo-vm**, choose Connect, and sign in as \`tockoo\` with your VM_PASSWORD. The key is on the desktop." >> "$GITHUB_STEP_SUMMARY"
       - name: Switch the VM off

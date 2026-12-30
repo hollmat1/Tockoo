@@ -4,6 +4,7 @@
 .EXAMPLE
   dotnet publish src/Tockoo.Host -c Release -r win-x64 --self-contained -o publish
   ./install.ps1 -Source publish -Account 'CONTOSO\svc-tockoo$'      # group managed service account
+  ./install.ps1 -Source publish -Environment PROD -Theme red                # name and colour of the dashboard
 #>
 param(
   [Parameter(Mandatory)] [string] $Source,
@@ -11,9 +12,18 @@ param(
   [string] $ServiceName = 'Tockoo',
   # A group managed service account ends in $ and needs no password. The default is a local virtual account.
   [string] $Account = "NT SERVICE\$ServiceName",
-  [switch] $NoStart
+  [switch] $NoStart,
+  # Shown in the dashboard to tell installations apart, for example -Environment PROD -Theme red.
+  [ValidatePattern('^[\w .-]{0,30}$')] [string] $Environment,
+  [ValidateSet('default', 'blue', 'green', 'teal', 'orange', 'red', 'purple', 'black')] [string] $Theme
 )
 $ErrorActionPreference = 'Stop'
+
+$appearance = @{}
+foreach ($name in 'Environment', 'Theme') { if ($PSBoundParameters.ContainsKey($name)) { $appearance[$name] = $PSBoundParameters[$name] } }
+$kept = Test-Path "$InstallDir\appsettings.Production.json"
+# Before anything stops, so that settings that cannot be read leave a running service alone.
+if ($kept -and $appearance.Count) { & "$PSScriptRoot\set-appearance.ps1" -InstallDir $InstallDir @appearance }
 
 $service = Get-Service $ServiceName -ErrorAction SilentlyContinue
 if ($service) { Stop-Service $ServiceName; $service.WaitForStatus('Stopped', '00:02:00') }
@@ -24,6 +34,7 @@ Copy-Item "$Source\*" $InstallDir -Recurse -Force -Exclude 'appsettings.Producti
 if (-not (Test-Path "$InstallDir\appsettings.Production.json") -and (Test-Path "$Source\appsettings.Production.json")) {
   Copy-Item "$Source\appsettings.Production.json" $InstallDir
 }
+if (-not $kept -and $appearance.Count) { & "$PSScriptRoot\set-appearance.ps1" -InstallDir $InstallDir @appearance }
 
 if (-not $service) {
   # The path has spaces, so the service needs it quoted. Start-Process passes this line on exactly as written, whereas the versions of

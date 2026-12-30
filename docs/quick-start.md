@@ -25,6 +25,8 @@ Set-ExecutionPolicy -Scope Process Bypass        # allows the script in this win
 
 For a SQL Server without an instance name, use `-SqlServer localhost`. It has to be on this machine, and your Windows account needs the right to create databases and logins. Whoever installed SQL Server normally has it.
 
+To give the dashboard a name and a colour, add for example `-Environment DEV -Theme green`. You can [change them later](operations.md#tell-installations-apart).
+
 The script creates a database, builds and installs the service, adds two examples and ends with an address and a key:
 
 ```

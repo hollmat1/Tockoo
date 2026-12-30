@@ -14,7 +14,9 @@ function WaitRun($id, $status = 'Succeeded') {
   throw "Run $id ended as $s"
 }
 try {
-  & "$PSScriptRoot\quick-start.ps1" -SqlServer '(localdb)\.\TockooShared' -ApiKey $key
+  & "$PSScriptRoot\quick-start.ps1" -SqlServer '(localdb)\.\TockooShared' -ApiKey $key -Environment 'QA 1' -Theme purple
+  function Look { (Invoke-WebRequest 'http://localhost:5480/environment.js' -UseBasicParsing).Content }
+  if ((Look) -notmatch '"environment":"QA 1","theme":"purple"') { throw "The installer did not set the name and colour: $(Look)" }
   $path = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tockoo').ImagePath
   if ($path -ne "`"$env:ProgramFiles\Tockoo\Tockoo.Host.exe`"") { throw "The service path is not quoted correctly: $path" }
   $run = (Call Post '/api/dags/demo/runs' '{}').runId
@@ -65,9 +67,19 @@ try {
     if ($i -eq 30) { throw 'The run did not reach the telemetry dashboard.' }
     Start-Sleep 1
   }
+  if ((Look) -notmatch '"environment":"QA 1","theme":"purple"') { throw 'Turning on telemetry lost the name and colour.' }
   taskkill /T /F /PID $viewer.Id | Out-Null
   & "$PSScriptRoot\telemetry.ps1" -Off -Quiet
   foreach ($i in 1..60) { try { if ((Call Get '/api/session').traceUrlTemplate) { throw 'Telemetry is still on.' }; break } catch { if ($i -eq 60) { throw }; Start-Sleep 1 } }
+
+  # A new colour shows without a restart, and the name stays.
+  function ServiceProcess { (Get-CimInstance Win32_Service -Filter "Name='Tockoo'").ProcessId }
+  $before = ServiceProcess
+  & "$PSScriptRoot\set-appearance.ps1" -Theme red
+  foreach ($i in 1..15) { if ((Look) -match '"environment":"QA 1","theme":"red"') { break }; Start-Sleep 1; if ($i -eq 15) { throw "The colour did not change: $(Look)" } }
+  $after = ServiceProcess
+  if (-not $before -or $after -ne $before) { throw "The service was restarted: process $before became $after." }
+  'The name and colour work.'
 
   $file = "$env:ProgramFiles\Tockoo\dags\demo.json"
   $text = [IO.File]::ReadAllText($file)

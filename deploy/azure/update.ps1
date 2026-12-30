@@ -3,7 +3,10 @@ param(
   # Installs exactly this commit instead of looking up the newest tested one.
   [string] $Commit,
   # Asks nothing and does not wait at the end.
-  [switch] $Quiet
+  [switch] $Quiet,
+  # Shown in the dashboard to tell installations apart, for example -Environment PROD -Theme red.
+  [ValidatePattern('^[\w .-]{0,30}$')] [string] $Environment,
+  [ValidateSet('default', 'blue', 'green', 'teal', 'orange', 'red', 'purple', 'black')] [string] $Theme
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -12,7 +15,9 @@ $repository = 'hollmat1/Tockoo'
 
 $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" -Verb RunAs
+  $line = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+  foreach ($name in 'Commit', 'Environment', 'Theme') { if ($PSBoundParameters[$name]) { $line += " -$name `"$($PSBoundParameters[$name])`"" } }
+  Start-Process powershell.exe $line -Verb RunAs
   return
 }
 
@@ -52,6 +57,12 @@ try {
     & $temp -Repository $repository -Commit $Commit
     if ((Get-InstalledCommit) -ne $Commit) { throw 'The new build was not installed.' }
     Write-Output "Tockoo is now at $($Commit.Substring(0, 7))."
+  }
+  $appearance = @{}
+  foreach ($name in 'Environment', 'Theme') { if ($PSBoundParameters.ContainsKey($name)) { $appearance[$name] = $PSBoundParameters[$name] } }
+  if ($appearance.Count) {
+    & "$env:ProgramFiles\Tockoo Updater\set-appearance.ps1" @appearance
+    Write-Output 'The name and colour are set. Reload the dashboard.'
   }
 }
 catch {

@@ -90,14 +90,21 @@ jobs:
           $log += '--- look for an update'
           $log += $check = @(& ./deploy/azure/update.ps1 -Quiet)
           $log += '--- update'
-          $log += $update = @(& ./deploy/azure/update.ps1 -Quiet -Commit $env:COMMIT)
+          $log += $update = @(& ./deploy/azure/update.ps1 -Quiet -Commit $env:COMMIT -Environment TEST -Theme blue)
           $log
           if ($check -notcontains "Installed: $($previous.Substring(0, 7))") { throw 'The installed version was not recognised.' }
           if ($check -notcontains 'Tockoo is up to date.') { throw 'The check did not find that it is up to date.' }
-          if ($update -notcontains 'Upgrading Tockoo' -or $update[-1] -ne "Tockoo is now at $($env:COMMIT.Substring(0, 7)).") { throw 'The update did not finish.' }
+          if ($update -notcontains 'Upgrading Tockoo' -or $update -notcontains "Tockoo is now at $($env:COMMIT.Substring(0, 7)).") { throw 'The update did not finish.' }
           $key = ((Get-Content "$env:PUBLIC\Desktop\Tockoo sign-in key.txt")[1] -split ': ')[1]
           foreach ($f in "$env:PUBLIC\Desktop\Tockoo telemetry.lnk", "$env:ProgramFiles\Tockoo\dags\sales.json", 'C:\tockoo-demo\step.bat') { if (-not (Test-Path $f)) { throw "The update did not add $f" } }
           if (($log -join "`n").Contains($key)) { throw 'The key is in the output.' }
+          # The service notices a changed settings file after a moment.
+          foreach ($i in 1..15) {
+            $look = (Invoke-WebRequest http://localhost:5480/environment.js -UseBasicParsing).Content
+            if ($look -match '"environment":"TEST","theme":"blue"') { break }
+            if ($i -eq 15) { throw "The update did not set the name and colour: $look" }
+            Start-Sleep 1
+          }
           $nodes = Invoke-RestMethod http://localhost:5480/api/nodes -Headers @{ 'X-Api-Key' = $key }
           "Node $($nodes[0].nodeId) is $($nodes[0].status)"
       - name: Use the desktop shortcut

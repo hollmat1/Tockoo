@@ -10,6 +10,7 @@ using Tockoo.Dispatch;
 using Tockoo.Orchestration;
 using Tockoo.Persistence;
 using Tockoo.Telemetry;
+using Tockoo.Web;
 
 if (args is ["new-api-key", ..])
 {
@@ -33,7 +34,7 @@ string Connection(string name) => config.GetConnectionString(name) ?? throw new 
 
 if ((config["Dispatch:Provider"] ?? "SqlServer") != "SqlServer") throw new InvalidOperationException("Dispatch:Provider supports only SqlServer in this version.");
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(config.GetValue("Node:DrainSeconds", 25) + 30));
-builder.Services.AddSchedulerTelemetry(config, node, builder.Environment.EnvironmentName);
+builder.Services.AddSchedulerTelemetry(config, node, Appearance.Read(config).Environment ?? builder.Environment.EnvironmentName);
 builder.Services.AddSingleton(p => new Database(Connection(config["Database:ConnectionStringName"] ?? "SchedulerSql"), p.GetRequiredService<ILogger<Database>>()));
 builder.Services.AddSingleton<IRunRepository, RunRepository>().AddSingleton<IScheduleRepository, ScheduleRepository>().AddSingleton<ILinkRepository, LinkRepository>().AddSingleton<ICommandDispatcher, SqlCommandDispatcher>().AddSingleton<INodeRegistry, SqlNodeRegistry>();
 var health = builder.Services.AddHealthChecks().AddCheck<DatabaseHealth>("database");

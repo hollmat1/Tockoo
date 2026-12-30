@@ -2,7 +2,10 @@
 # upgrades it when it is there already. The output ends up in a public log, so it must never contain keys or addresses.
 param(
   [Parameter(Mandatory)] [string] $Repository,
-  [Parameter(Mandatory)] [string] $Commit
+  [Parameter(Mandatory)] [string] $Commit,
+  # Name and colour of the dashboard. Left out: stays as it is.
+  [string] $Environment,
+  [string] $Theme
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads many times slower in Windows PowerShell
@@ -76,6 +79,13 @@ try {
     $tools = "$env:ProgramFiles\Tockoo Updater"
     New-Item -ItemType Directory -Force $tools | Out-Null
     Copy-Item "$source\deploy\azure\update.ps1" $tools -Force
+    if (Test-Path "$source\deploy\windows-service\set-appearance.ps1") {
+      Copy-Item "$source\deploy\windows-service\set-appearance.ps1" $tools -Force
+      $appearance = @{}
+      if ($Environment) { $appearance.Environment = $Environment }
+      if ($Theme) { $appearance.Theme = $Theme }
+      if ($appearance.Count) { & "$tools\set-appearance.ps1" @appearance }
+    }
     $links = @{ 'Update Tockoo' = 'update.ps1' }
     if (Test-Path "$source\deploy\windows-service\telemetry.ps1") {
       Copy-Item "$source\deploy\windows-service\telemetry.ps1" $tools -Force
