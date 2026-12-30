@@ -33,7 +33,7 @@ Open http://localhost:5480. Publish a DAG with `POST /api/dags`, then `POST /api
 
 ## Define a DAG
 
-A DAG is a JSON document. This one uses every option:
+A DAG is a JSON document. This one uses every option except [`startAfter`](#start-after-another-dag):
 
 ```json
 {
@@ -74,7 +74,8 @@ Misspelled options are refused. A published revision never changes: to change an
 | `description` | none | Shown in the dashboard |
 | `maxParallelJobs` | `4` | How many jobs of one run may be active at once, on all machines together. Each machine also has its own limit, `Node:MaxConcurrentCommands`. |
 | `failurePolicy` | `complete` | What happens when a job has failed. See [When a job fails](#when-a-job-fails). |
-| `schedule` | none | When to start. Without it, the DAG starts only by hand. |
+| `schedule` | none | When to start. Without this or `startAfter`, the DAG starts only by hand. |
+| `startAfter` | none | Other DAGs to start after, [below](#start-after-another-dag). Use this or `schedule`, not both. |
 | `jobs` | required | 1 to 500 jobs |
 
 ### Schedule
@@ -97,6 +98,35 @@ Misspelled options are refused. A published revision never changes: to change an
 The overview shows the next start, and why the last one did not happen if it did not. Operators can pause and resume a schedule there; starts that pass during a pause are not made up. When clocks go forward, a time that does not exist runs right after the gap. When they go back, a fixed time runs once.
 
 At least one machine with the `Web` role must be running, because that role starts scheduled runs.
+
+### Start after another DAG
+
+A large DAG can be split into several that follow each other. The one that waits says so; the other needs no change:
+
+```json
+{
+  "dagId": "sales-reports",
+  "revision": "1",
+  "startAfter": [{ "dagId": "nightly-load", "when": "succeeded" }],
+  "jobs": [ ... ]
+}
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `dagId` | required | The DAG to start after |
+| `when` | `succeeded` | `succeeded`: every job of its run succeeded. `finished`: its run ended, even with failures. A cancelled run never counts. |
+
+- **Several DAGs**: it starts once each of them has ended a run that has not been used yet. Each run is used once. If one of them ran more than once meanwhile, only its newest run counts.
+- **Retries**: with `succeeded`, repairing a failed run with **Retry job** starts the next DAG when that run then succeeds.
+- **No overlap**: if the DAG is still running, it starts again when that run has ended. A run waiting for intervention counts as running.
+- **By hand**: starting either DAG by hand works as always. A run you start by hand still sets off the DAGs that follow it.
+- **Pause**: works as for a schedule. Runs that end during a pause are not made up.
+- **New links** count from when Tockoo notices them, within half a minute.
+
+DAGs that wait for each other in a circle, and names that do not exist, are refused on publishing. For definitions edited as files, the overview shows the problem instead.
+
+Keep jobs in one DAG when you want to retry or cancel them together. Split them when they have different owners, or when several DAGs need the same result. DAGs do not pass data to each other; leave it in a file or database as you would between jobs.
 
 ### Job
 
@@ -132,7 +162,7 @@ Failures and timeouts are retried. A command that the machine's rules refuse is 
 | Option | Default | Meaning |
 |---|---|---|
 | `jobId` | required | The job to wait for |
-| `type` | `hard` | `hard`: it must succeed. `soft`: it must have ended, successfully or not. |
+| `type` | `hard` | `hard`: it must succeed. `soft`: it must have ended, successfully or not. A blocked job has not ended, so a job that waits for it is blocked too, whatever the type. |
 | `acceptSkipped` | `false` | Soft only: also continue when an operator skipped that job |
 
 ### When a job fails

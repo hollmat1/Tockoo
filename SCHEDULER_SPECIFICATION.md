@@ -182,6 +182,16 @@ A DAG starts by hand (dashboard or API) or by an optional cron schedule in its d
 - When clocks go forward, a time that does not exist runs right after the gap. When they go back, a fixed time runs once.
 - At most one run exists per DAG and scheduled time, whatever crashes and however many hosts compete.
 
+### Starting after another DAG
+
+`"startAfter": [{ "dagId": "nightly-load", "when": "succeeded" }]` starts a DAG when runs of other DAGs end, instead of by cron.
+
+- `when`: `succeeded` (default) needs a fully successful run; `finished` accepts failures. Cancelled runs never count.
+- With several upstream DAGs, each must have ended a run that has not been used. One run starts the same DAG at most once, also after a retry.
+- The end of a run and the mark that it is ready are one transaction, and so are using the marks and creating the next run.
+- A DAG that is still running is started again when it ends, not beside itself.
+- Publishing refuses cycles and unknown DAGs.
+
 ### Definition lifecycle
 
 `Draft -> Validated -> Published -> Retired`.
@@ -211,6 +221,8 @@ Use interfaces/factories, e.g. `IOrchestrationBackendFactory`, `IDagDefinitionRe
 - `Tockoo_JobAttempts(runId, jobId, attempt, correlationId, traceId, spanId, actualNode, status, exitCode, startedUtc, endedUtc, errorSummary)`
 - `Tockoo_JobLogChunks(runId, jobId, attempt, stream, sequence, content, timestampUtc)` (or Blob references for large logs)
 - `Tockoo_DispatchCommands(commandId, runId, jobId, attempt, targetNode, status, leaseOwner, leaseUntilUtc, payloadHash)`
+- `Tockoo_DagLinks(dagId, upstreamDagId, condition, pendingRunId, pendingUtc)`
+- `Tockoo_RunUpstreams(runId, upstreamRunId, dagId)`
 - `Tockoo_Schedules(dagId, cron, timeZone, paused, nextUtc, lastDueUtc, lastRunId, lastResult)`
 - `Tockoo_NodeHeartbeats(nodeId, lastSeenUtc, version, capabilities, status)`
 - `Tockoo_AuditEvents(id, actor, action, target, timestampUtc, metadata)`

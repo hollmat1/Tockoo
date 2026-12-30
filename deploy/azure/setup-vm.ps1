@@ -36,8 +36,19 @@ try {
     $package = (Get-ChildItem "$work\media" -Filter 'SQLEXPR*.exe')[0].FullName
     $p = Start-Process $package "/q /x:$work\sql" -Wait -PassThru
     if ($p.ExitCode) { throw "Unpacking SQL Server failed (exit code $($p.ExitCode))." }
-    $p = Start-Process "$work\sql\setup.exe" '/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=SQLEXPRESS /SQLSYSADMINACCOUNTS="NT AUTHORITY\SYSTEM" "BUILTIN\Administrators" /TCPENABLED=0 /UPDATEENABLED=False' -Wait -PassThru
-    if ($p.ExitCode -notin 0, 3010) { throw "Installing SQL Server failed (exit code $($p.ExitCode))." }
+    $install = '/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=SQLEXPRESS /SQLSYSADMINACCOUNTS="NT AUTHORITY\SYSTEM" "BUILTIN\Administrators" /TCPENABLED=0 /UPDATEENABLED=False'
+    foreach ($try in 1..2) {
+      $p = Start-Process "$work\sql\setup.exe" $install -Wait -PassThru
+      if ($p.ExitCode -in 0, 3010) { break }
+      Write-Output "Installing SQL Server failed (exit code $($p.ExitCode))."
+      Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Setup Bootstrap\Log\Summary.txt" | Select-String 'Exit message|Error description' | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 6
+      # The usual reason that a fresh SQL Server cannot start is a disk that reports sectors over 4096 bytes.
+      fsutil fsinfo sectorinfo C: | Select-String 'PhysicalBytesPerSector' | ForEach-Object { $_.Line.Trim() }
+      # Keep nothing half installed: the next deployment would take it for a working SQL Server.
+      Start-Process "$work\sql\setup.exe" '/Q /ACTION=Uninstall /FEATURES=SQLEngine /INSTANCENAME=SQLEXPRESS' -Wait
+      if ($try -eq 2) { throw 'SQL Server could not be installed.' }
+      Write-Output 'Trying again'
+    }
   }
 
   $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
@@ -65,11 +76,26 @@ try {
     $tools = "$env:ProgramFiles\Tockoo Updater"
     New-Item -ItemType Directory -Force $tools | Out-Null
     Copy-Item "$source\deploy\azure\update.ps1" $tools -Force
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\Update Tockoo.lnk")
-    $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tools\update.ps1`""
-    $link.Description = 'Install the newest tested version of Tockoo'
-    $link.Save()
+    $links = @{ 'Update Tockoo' = 'update.ps1' }
+    if (Test-Path "$source\deploy\windows-service\telemetry.ps1") {
+      Copy-Item "$source\deploy\windows-service\telemetry.ps1" $tools -Force
+      $links['Tockoo telemetry'] = 'telemetry.ps1'
+    }
+    foreach ($name in $links.Keys) {
+      $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\$name.lnk")
+      $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+      $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tools\$($links[$name])`""
+      $link.Save()
+    }
+    # Give an older installation the examples added since, once. The copy in the tools folder remembers that, so deleted examples stay deleted.
+    if (Test-Path "$source\samples\quick-start\sales.json") {
+      $dag = "$env:ProgramFiles\Tockoo\dags\sales.json"
+      if (-not (Test-Path "$tools\sales.json") -and -not (Test-Path $dag) -and (Test-Path 'C:\tockoo-demo')) {
+        Copy-Item "$source\samples\quick-start\step.bat" 'C:\tockoo-demo'
+        Copy-Item "$source\samples\quick-start\sales.json" $dag
+      }
+      Copy-Item "$source\samples\quick-start\sales.json" $tools -Force
+    }
   }
 
   foreach ($i in 1..90) {

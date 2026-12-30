@@ -41,6 +41,16 @@ public sealed record ScheduleDefinition
     public MissedPolicy IfMissed { get; init; } = MissedPolicy.RunOnce;
 }
 
+/// <summary>Succeeded: every job of the other DAG's run succeeded. Finished: it ended, with or without failures, but was not cancelled.</summary>
+public enum StartCondition { Succeeded, Finished }
+
+/// <summary>Another DAG whose run must end first. With several, each must have ended a run that has not been used yet.</summary>
+public sealed record StartAfterDefinition
+{
+    public required string DagId { get; init; }
+    public StartCondition When { get; init; } = StartCondition.Succeeded;
+}
+
 public sealed record DagDefinition
 {
     public int SchemaVersion { get; init; } = 1;
@@ -50,6 +60,7 @@ public sealed record DagDefinition
     public int MaxParallelJobs { get; init; } = 4;
     public FailurePolicy FailurePolicy { get; init; } = FailurePolicy.Complete;
     public ScheduleDefinition? Schedule { get; init; }
+    public IReadOnlyList<StartAfterDefinition>? StartAfter { get; init; }
     public IReadOnlyList<JobDefinition> Jobs { get; init; } = [];
 }
 

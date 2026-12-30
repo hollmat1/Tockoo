@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Sets up Tockoo on this machine for a first try: database, service, sign-in key and a demo DAG. See docs/quick-start.md.
+  Sets up Tockoo on this machine for a first try: database, service, sign-in key and two example DAGs. See docs/quick-start.md.
 .EXAMPLE
   ./deploy/windows-service/quick-start.ps1 -SqlServer 'localhost\SQLEXPRESS'
 #>
@@ -51,7 +51,7 @@ $hash = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($ApiKey)) | ForEa
   Auth = @{ Mode = 'ApiKey'; AllowInsecureHttp = $true; ApiKeys = @(@{ Name = 'admin'; KeySha256 = $hash; Role = 'Admin' }) }
 } | ConvertTo-Json -Depth 6 | Set-Content "$pub\appsettings.Production.json" -Encoding UTF8
 
-Write-Host '4/5 Installing the service and the demo'
+Write-Host '4/5 Installing the service and the examples'
 & "$PSScriptRoot\install.ps1" -Source $pub -InstallDir $dir -NoStart
 Remove-Item $pub -Recurse -Force
 New-Item -ItemType Directory -Force $scripts | Out-Null
@@ -59,7 +59,7 @@ Copy-Item "$root\samples\quick-start\*.bat" $scripts
 # Whoever can write here can run code as the service, so ordinary users may only read. The SIDs are Administrators, SYSTEM and Users.
 icacls $scripts /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' "${account}:(OI)(CI)RX" | Out-Null
 if ($LASTEXITCODE) { throw "Could not set permissions on $scripts." }
-Copy-Item "$root\samples\quick-start\demo.json" "$dir\dags"
+Copy-Item "$root\samples\quick-start\*.json" "$dir\dags"
 # Only possible now: Windows does not know the service's account before the service exists.
 Sql "IF SUSER_ID('$account') IS NULL CREATE LOGIN [$account] FROM WINDOWS"
 Sql "IF USER_ID('$account') IS NULL CREATE USER [$account] FOR LOGIN [$account]; ALTER ROLE db_owner ADD MEMBER [$account]" $Database

@@ -83,14 +83,28 @@ function runRows(items) {
 }
 const RUN_HEADS = ['Run', 'DAG', 'Revision', 'Status', 'Started', 'Duration', 'Succeeded', 'Failed', 'By'];
 
+const pauseButton = (d, s) => me.operator && h('button', { class: 'link', onclick: e => change(e.target, `/dags/${enc(d.dagId)}/schedule/${s.paused ? 'resume' : 'pause'}`, {}, route) }, s.paused ? 'Resume' : 'Pause');
+const notStarted = s => s.lastResult && s.lastResult !== 'Started' && h('div', { class: 'warn' }, time(s.lastDueUtc), ' ', s.lastResult);
+
+/** What a DAG starts after, and which of those have already had their run. */
+function startAfter(d) {
+  const s = d.startAfter;
+  if (s.problem) return h('span', { class: 'bad' }, s.problem);
+  return h('span', {}, 'After ', pauseButton(d, s),
+    s.upstreams.map(u => h('div', {}, u.dagId, h('span', { class: 'dim' }, u.when === 'finished' ? ' finished' : ' succeeded'), ' ',
+      !u.exists ? h('span', { class: 'warn' }, 'no such DAG') : u.pendingRunId && [runLink({ runId: u.pendingRunId }), ' ready'])),
+    s.paused ? h('div', { class: 'warn' }, 'Paused') : s.heldByOpenRun && h('div', { class: 'dim' }, 'Starts when the current run has ended'), notStarted(s));
+}
+
 /** The schedule, when it starts next, and why the last start did not happen if it did not. */
 function schedule(d) {
+  if (d.startAfter) return startAfter(d);
   const s = d.schedule;
   if (!s) return 'By hand';
   return h('span', {}, h('span', { class: 'mono' }, s.cron), ` ${s.timeZone} `,
-    me.operator && h('button', { class: 'link', onclick: e => change(e.target, `/dags/${enc(d.dagId)}/schedule/${s.paused ? 'resume' : 'pause'}`, {}, route) }, s.paused ? 'Resume' : 'Pause'),
+    pauseButton(d, s),
     h('div', { class: s.paused ? 'warn' : 'dim' }, s.paused ? 'Paused' : s.nextUtc ? ['Next: ', time(s.nextUtc)] : 'Starting up'),
-    s.lastResult && s.lastResult !== 'Started' && h('div', { class: 'warn' }, time(s.lastDueUtc), ' ', s.lastResult));
+    notStarted(s));
 }
 
 function overview() {
@@ -102,7 +116,7 @@ function overview() {
       h('div', { class: 'row' }, h('h1', {}, 'Overview')),
       h('h2', {}, `Active runs (${active.length})`), table(RUN_HEADS, runRows(active), 'Nothing is running.'),
       h('h2', {}, `DAGs (${dags.length})`),
-      table(['DAG', 'Revision', 'Jobs', 'Schedule', 'Last run', 'Outcome', 'Failed jobs', ''], dags.map(d => [
+      table(['DAG', 'Revision', 'Jobs', 'Starts', 'Last run', 'Outcome', 'Failed jobs', ''], dags.map(d => [
         h('span', {}, d.latestRevision ? h('a', { href: `#/dags/${enc(d.dagId)}/${enc(d.latestRevision)}` }, d.dagId) : d.dagId, h('div', { class: 'dim' }, d.description ?? '')),
         d.latestRevision ?? 'Not published', d.jobs ?? '–', schedule(d), d.lastRun ? h('span', {}, runLink(d.lastRun), ' ', time(d.lastRun.createdUtc)) : 'Never', d.lastRun ? status(d.lastRun.status) : '–', d.lastRun?.failedJobs ?? '–',
         h('span', {}, h('a', { href: `#/runs?dagId=${enc(d.dagId)}` }, 'History'), ' ', me.operator && d.latestRevision && h('button', {
@@ -189,8 +203,10 @@ function run(runId, selected) {
     head.replaceChildren(h('div', { class: 'row' }, h('h1', {}, h('a', { href: `#/runs?dagId=${enc(r.dagId)}` }, r.dagId), ' ', h('span', { class: 'mono dim' }, r.runId)), copy(r.runId), status(r.status),
       r.cancelRequested && !ended && h('span', { class: 'warn' }, 'Cancelling'), h('span', { class: 'dim grow' }, `Revision ${r.revision}, by ${r.createdBy}${r.scheduledForUtc ? ` for ${new Date(r.scheduledForUtc).toLocaleString()}` : ''}, `, time(r.createdUtc), `, ${span(r.startedUtc, r.endedUtc)}`), trace(r.traceId),
       me.operator && !ended && [h('button', { title: 'Re-check what can run. Also restarts a run whose orchestration was lost.', onclick: e => change(e.target, `/runs/${runId}/resume`, {}, () => toast('Resume requested.')) }, 'Resume'),
-        h('button', { class: 'danger', disabled: r.cancelRequested, onclick: e => confirm('Cancel this run? Running commands will be stopped.') && change(e.target, `/runs/${runId}/cancel`, {}, () => toast('Cancel requested.')) }, 'Cancel run')]));
+        h('button', { class: 'danger', disabled: r.cancelRequested, onclick: e => confirm('Cancel this run? Running commands will be stopped.') && change(e.target, `/runs/${runId}/cancel`, {}, () => toast('Cancel requested.')) }, 'Cancel run')]),
+      links('Started after', data.startedAfter), links('Then started', data.started));
   }
+  const links = (label, runs) => runs?.length ? h('p', {}, `${label}: `, runs.map((r, i) => [i ? ', ' : '', r.dagId, ' ', runLink(r), ' ', status(r.status)])) : '';
   const trace = id => id && me.traceUrlTemplate && h('a', { href: me.traceUrlTemplate.replace('{traceId}', enc(id)), target: '_blank', rel: 'noreferrer' }, 'Open trace');
 
   function drawSide() {

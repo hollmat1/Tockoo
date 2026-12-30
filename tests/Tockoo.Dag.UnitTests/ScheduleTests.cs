@@ -50,7 +50,7 @@ public class ScheduleTests
         var policy = new CommandPolicy { AllowedRoots = [@"C:\scripts"] };
         var example = DagParser.Parse(readme.Split("```json\n")[1].Split("```")[0]);
         Assert.Empty(new DagValidator().Validate(example, new Dictionary<string, CommandPolicy> { ["NodeA"] = policy, ["NodeB"] = policy }));
-        foreach (var type in new[] { typeof(DagDefinition), typeof(ScheduleDefinition), typeof(JobDefinition), typeof(RetryPolicy), typeof(DependencyDefinition) })
+        foreach (var type in new[] { typeof(DagDefinition), typeof(ScheduleDefinition), typeof(StartAfterDefinition), typeof(JobDefinition), typeof(RetryPolicy), typeof(DependencyDefinition) })
             foreach (var p in type.GetProperties())
                 Assert.Contains($"`{char.ToLowerInvariant(p.Name[0])}{p.Name[1..]}`", readme);
     }

@@ -42,6 +42,44 @@ The account must be able to read the certificate's private key. Plain HTTP is re
 
 Any setting can also be an environment variable, with `__` for `:`. Keep secrets there or in a secret store, never in a DAG.
 
+### Telemetry
+
+Tockoo sends OpenTelemetry traces, logs and metrics when `Telemetry:Mode` is set. It works without a receiver too; what cannot be delivered is dropped.
+
+| Where to look | Settings |
+|---|---|
+| **This machine, to try it**: `deploy/windows-service/telemetry.ps1` sets everything up. Nothing is kept. | Set by the script |
+| **Your own collector** (Grafana, Seq, Jaeger and others) | `Telemetry:Mode` `Otlp`, `Telemetry:OtlpEndpoint`, and `Telemetry:OtlpProtocol` `HttpProtobuf` (default) or `Grpc` |
+| **Azure Application Insights**: kept, searchable, can send alerts, billed by volume. [Steps](#application-insights). Not yet tested against Azure. | `Telemetry:Mode` `AzureMonitor`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` from the resource's overview page |
+
+Every run is one trace, across all machines. Its spans carry `run.id`, `job.id`, `job.attempt` and `node.id`.
+
+#### Application Insights
+
+1. In the [Azure portal](https://portal.azure.com), create an **Application Insights** resource, in the same region as the VM if you use one. On its **Overview** page, copy the **Connection String**.
+2. On every Tockoo machine, open `C:\Program Files\Tockoo\appsettings.Production.json` as administrator. Add the connection string next to `SchedulerSql`, and set the mode. If the file already has a `Telemetry` section, change that one:
+
+   ```json
+   "ConnectionStrings": {
+     "SchedulerSql": "...",
+     "ApplicationInsights": "InstrumentationKey=...;IngestionEndpoint=https://..."
+   },
+   "Telemetry": { "Mode": "AzureMonitor" },
+   ```
+
+3. Run `Restart-Service Tockoo` when no jobs are running, then start a run. Data can take a few minutes to appear. The machine needs outbound HTTPS to Azure.
+
+Look under **Transaction search** for single runs, or query under **Logs**. Every job attempt is a request:
+
+```kusto
+requests
+| where name startswith "job.execute"
+| project timestamp, job = tostring(customDimensions["job.id"]), run = tostring(customDimensions["run.id"]), success, duration
+| order by timestamp desc
+```
+
+You pay for the volume sent. Set a **daily cap** under *Usage and estimated costs* to limit it. Telemetry goes to one place at a time: with this mode the local viewer receives nothing, and `telemetry.ps1` says so instead of changing it. Upgrades keep these settings. Treat the connection string as non-public; never commit it.
+
 Whoever can write to an agent's allowed folders can run code as its service account. Make them writable by administrators only.
 
 ## Schedules
@@ -49,6 +87,8 @@ Whoever can write to an agent's allowed folders can run code as its service acco
 Hosts with the `Web` role start scheduled runs, so at least one must be running. Several can run at once. Each start is recorded in the audit log.
 
 The options are described in the [README](../README.md#schedule).
+
+A DAG can start after others instead of by the clock ([startAfter](../README.md#start-after-another-dag)); Pause and the settings below apply to both.
 
 To change a schedule, publish a new revision; it is noticed within `Schedules:RefreshSeconds` (30). To stop one for a while, choose Pause on the overview. Set `Schedules:Enabled` to `false` on hosts that must never start runs, such as a copy of production.
 

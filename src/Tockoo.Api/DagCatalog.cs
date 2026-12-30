@@ -40,6 +40,22 @@ public sealed class DagCatalog(IDagDefinitionRepository store, IDagValidator val
         return validator.Validate(dag, known);
     }
 
+    /// <summary>Also checks the DAGs this one starts after. Only for publishing: a run started by hand does not need them.</summary>
+    public async Task<IReadOnlyList<string>> CheckAllAsync(DagDefinition dag, CancellationToken ct)
+    {
+        var errors = (await CheckAsync(dag, ct)).ToList();
+        if (dag.StartAfter is null || DagLinks.Check(dag).Count > 0) return errors;
+        var others = (await LatestAsync(ct)).Where(d => !d.DagId.Equals(dag.DagId, StringComparison.OrdinalIgnoreCase)).ToList();
+        errors.AddRange(dag.StartAfter.Where(l => !others.Exists(o => o.DagId.Equals(l.DagId, StringComparison.OrdinalIgnoreCase))).Select(l => $"startAfter: '{l.DagId}' has no published revision."));
+        // Mistakes in other DAGs are not this one's fault.
+        if (DagLinks.FindCycle([dag, .. others.Where(o => DagLinks.Check(o).Count == 0)]) is { } cycle && cycle.Contains(dag.DagId)) errors.Add(DagLinks.CycleText(cycle));
+        return errors;
+    }
+
+    /// <summary>The newest published definition of every DAG.</summary>
+    public async Task<IReadOnlyList<DagDefinition>> LatestAsync(CancellationToken ct) => [.. (await store.ListAsync(null, ct))
+        .GroupBy(r => r.DagId, StringComparer.OrdinalIgnoreCase).Select(Latest).OfType<DagRecord>().Select(r => DagParser.Parse(r.Json))];
+
     public async Task<DagRecord> SaveDraftAsync(string json, string actor, CancellationToken ct)
     {
         var dag = DagParser.Parse(json);
@@ -62,7 +78,7 @@ public sealed class DagCatalog(IDagDefinitionRepository store, IDagValidator val
         var allowed = (record.Status, to) is (DefinitionStatus.Draft, DefinitionStatus.Validated) or (DefinitionStatus.Draft or DefinitionStatus.Validated, DefinitionStatus.Published)
             or (DefinitionStatus.Published, DefinitionStatus.Retired);
         if (!allowed) throw new ConflictException($"A definition cannot go from {record.Status} to {to}.");
-        if (to != DefinitionStatus.Retired && await CheckAsync(DagParser.Parse(record.Json), ct) is { Count: > 0 } errors) throw new ValidationException(errors);
+        if (to != DefinitionStatus.Retired && await CheckAllAsync(DagParser.Parse(record.Json), ct) is { Count: > 0 } errors) throw new ValidationException(errors);
         await store.SaveAsync(record with { Status = to, PublishedUtc = to == DefinitionStatus.Published ? DateTime.UtcNow : record.PublishedUtc }, ct);
         await runs.AuditAsync(actor, to.ToString(), $"{dagId}/{revision}", new { record.ContentHash }, ct);
         return await GetAsync(dagId, revision, ct);

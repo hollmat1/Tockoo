@@ -37,6 +37,8 @@ public static class SchedulerTelemetry
     {
         ActivityContext.TryParse(traceParent, null, true, out var parent);
         var a = Source.StartActivity(name, kind, parent);
+        // Trace viewers list spans by this name, so say which job it is.
+        if (a is not null && jobId is not null) a.DisplayName = $"{name} {jobId}";
         a?.SetTag("run.id", runId).SetTag("job.id", jobId).SetTag("job.attempt", attempt).SetTag("job.correlation_id", correlationId);
         return a;
     }
