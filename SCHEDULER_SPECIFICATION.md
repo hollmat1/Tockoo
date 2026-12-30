@@ -519,7 +519,7 @@ Use this checklist as the delivery backlog. Mark an item `[x]` only after the co
 - [ ] Operator guide and deployment instructions verified on a clean machine.
 - [ ] A sample DAG demonstrates hard/soft dependencies, fan-out/in, failure/retry, history and trace correlation.
 
-**Status notes.** Evidence for ticked items is the test suite. On Linux it passes in full. On Windows, the last completed CI run passed the service install and 11 of 12 end-to-end tests; the orchestrator-crash test failed there and has not been re-run since the database fixes. CI is manual-only to control cost. Open items and why:
+**Status notes.** Evidence for ticked items is the test suite, which passes in full on Linux and Windows, together with the Windows service install test ([CI run, commit a0bf856](https://github.com/hollmat1/Tockoo/actions/runs/52707784556)). CI is started by hand. Open items and why:
 
 - *Aspire*: traces were checked in a live dashboard; logs and metrics were not looked at.
 - *Application Insights*: the exporter is implemented but has never sent to a real resource.
