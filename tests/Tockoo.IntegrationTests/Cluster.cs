@@ -121,9 +121,10 @@ public sealed class Cluster : IAsyncDisposable
     {
         var file = Path.Combine(Dir, "scripts", name + (Windows ? ".bat" : ".sh"));
         var trace = Path.Combine(Dir, "trace.txt");
+        // cmd cannot append to a file another script has open, so the batch version repeats the write until it succeeds.
         File.WriteAllText(file, Windows
-            ? $"@echo off\r\n>>\"{trace}\" echo %SCHEDULER_JOB_ID% %NODE_MARK% %SCHEDULER_ATTEMPT%\r\necho {print ?? "hello"} %SCHEDULER_CORRELATION_ID%\r\n"
-                + (sleep > 0 ? $"ping -n {sleep + 1} 127.0.0.1 >nul\r\n" : "") + (failUnless is null ? "" : $"if not exist \"{Flag(failUnless)}\" exit /b 7\r\n") + $">>\"{trace}\" echo %SCHEDULER_JOB_ID% done\r\nexit /b 0\r\n"
+            ? $"@echo off\r\n:start\r\n2>nul (>>\"{trace}\" echo %SCHEDULER_JOB_ID% %NODE_MARK% %SCHEDULER_ATTEMPT%) || goto start\r\necho {print ?? "hello"} %SCHEDULER_CORRELATION_ID%\r\n"
+                + (sleep > 0 ? $"ping -n {sleep + 1} 127.0.0.1 >nul\r\n" : "") + (failUnless is null ? "" : $"if not exist \"{Flag(failUnless)}\" exit /b 7\r\n") + $":end\r\n2>nul (>>\"{trace}\" echo %SCHEDULER_JOB_ID% done) || goto end\r\nexit /b 0\r\n"
             : $"echo \"$SCHEDULER_JOB_ID $NODE_MARK $SCHEDULER_ATTEMPT\" >> '{trace}'\necho \"{print ?? "hello"} $SCHEDULER_CORRELATION_ID\"\n"
                 + (sleep > 0 ? $"sleep {sleep}\n" : "") + (failUnless is null ? "" : $"[ -f '{Flag(failUnless)}' ] || exit 7\n") + $"echo \"$SCHEDULER_JOB_ID done\" >> '{trace}'\n");
         return file;
@@ -132,7 +133,13 @@ public sealed class Cluster : IAsyncDisposable
     private string Flag(string name) => Path.Combine(Dir, name + ".flag");
     public void SetFlag(string name) => File.WriteAllText(Flag(name), "");
     /// <summary>Lines of the form "job node attempt" as written by the scripts themselves.</summary>
-    public string[] Trace() => File.Exists(Path.Combine(Dir, "trace.txt")) ? File.ReadAllLines(Path.Combine(Dir, "trace.txt")).Select(l => l.Trim()).ToArray() : [];
+    public string[] Trace()
+    {
+        var file = Path.Combine(Dir, "trace.txt");
+        if (!File.Exists(file)) return [];
+        using var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return r.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    }
     public string[] Starts() => [.. Trace().Where(l => !l.EndsWith("done"))];
 
     // ---- API -----------------------------------------------------------------------------------------------------
