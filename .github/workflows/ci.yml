@@ -1,0 +1,92 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Ci_Only_Pass_1!" }
+        ports: ["1433:1433"]
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite
+        ports: ["10000:10000", "10001:10001", "10002:10002"]
+    env:
+      TOCKOO_TEST_SQL: Server=127.0.0.1;User Id=sa;Password=Ci_Only_Pass_1!;TrustServerCertificate=true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      TOCKOO_TEST_SQL: Server=(localdb)\MSSQLLocalDB;Integrated Security=true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: sqllocaldb start MSSQLLocalDB
+      - run: npm install -g azurite --no-audit --no-fund --no-progress
+      - run: dotnet build -c Release
+      - name: Test
+        shell: pwsh
+        run: |
+          # LocalDB and Azurite must be running in the same step, because runners end background processes between steps.
+          $azurite = Start-Process cmd -ArgumentList '/c', "azurite --silent --skipApiVersionCheck --location $env:RUNNER_TEMP\azurite" -PassThru
+          dotnet test -c Release --no-build
+          $code = $LASTEXITCODE
+          taskkill /t /f /pid $azurite.Id
+          exit $code
+  windows-service:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - name: Install, use and remove the Windows service
+        shell: pwsh
+        run: ./deploy/windows-service/smoke-test.ps1
+  windows-quick-start:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - name: Follow the quick start in the PowerShell that comes with Windows
+        shell: powershell
+        run: ./deploy/windows-service/quick-start-test.ps1
+  azure-vm-setup:
+    # The script the Azure VM runs, on a runner instead: a fresh installation with real SQL Server Express, then an upgrade.
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, then upgrade
+        shell: powershell
+        run: |
+          $log = foreach ($i in 1..2) { & ./deploy/azure/setup-vm.ps1 -Repository $env:GITHUB_REPOSITORY -Commit $env:COMMIT }
+          $log
+          if (@($log -eq 'TOCKOO-READY').Count -ne 2 -or $log -notcontains 'Upgrading Tockoo') { throw 'The setup did not finish twice.' }
+          $key = ((Get-Content "$env:PUBLIC\Desktop\Tockoo sign-in key.txt")[1] -split ': ')[1]
+          if (($log -join "`n").Contains($key)) { throw 'The key is in the output.' }
+          $nodes = Invoke-RestMethod http://localhost:5480/api/nodes -Headers @{ 'X-Api-Key' = $key }
+          "Node $($nodes[0].nodeId) is $($nodes[0].status)"

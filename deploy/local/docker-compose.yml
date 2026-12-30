@@ -1,0 +1,14 @@
+# Local dependencies: SQL Server for status and dispatch, Azurite for the Azure Storage options, Aspire Dashboard for telemetry.
+services:
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Local_Only_Pass_1!" }
+    ports: ["127.0.0.1:1433:1433"]
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck
+    ports: ["127.0.0.1:10000:10000", "127.0.0.1:10001:10001", "127.0.0.1:10002:10002"]
+  aspire:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    environment: { ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true" }
+    ports: ["127.0.0.1:18888:18888", "127.0.0.1:4317:18889", "127.0.0.1:4318:18890"]

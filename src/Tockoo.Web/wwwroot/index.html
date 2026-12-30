@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tockoo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="#/">Tockoo</a>
+    <nav><a href="#/">Overview</a><a href="#/runs">History</a><a href="#/nodes">Nodes</a><a href="#/audit" id="nav-audit" hidden>Audit</a></nav>
+    <span id="stale" role="status" hidden></span>
+    <span id="user"></span>
+  </header>
+  <main id="main"></main>
+  <div id="toast" role="alert" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

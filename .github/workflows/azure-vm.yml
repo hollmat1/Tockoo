@@ -1,0 +1,81 @@
+# Tockoo on a small Windows VM in your own Azure subscription. Started by hand only. See docs/azure-vm.md.
+# This repository is public and so are these logs: never print passwords, keys or addresses.
+name: Azure test VM
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        default: deploy
+        options: [deploy, start, stop, delete]
+      hours:
+        description: Shut down after this many hours (deploy and start)
+        type: choice
+        default: '4'
+        options: ['2', '3', '4', '6', '8', '12']
+      size:
+        description: VM size
+        default: Standard_B2as_v2
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: azure-vm
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    environment: azure
+    timeout-minutes: 75
+    env:
+      GROUP: tockoo-vm
+      VM: tockoo-vm
+      ACTION: ${{ inputs.action }}
+      HOURS: ${{ inputs.hours }}
+      SIZE: ${{ inputs.size }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        if: inputs.action == 'deploy' || inputs.action == 'start'
+        env:
+          VM_PASSWORD: ${{ secrets.VM_PASSWORD }}
+          MY_IP: ${{ secrets.MY_IP }}
+        run: |
+          [[ "$MY_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "::error::Set the secret MY_IP to your public IPv4 address, for example 203.0.113.7"; exit 1; }
+          [ ${#VM_PASSWORD} -ge 12 ] || { echo "::error::Set the secret VM_PASSWORD to at least 12 characters with upper and lower case letters, a digit and a symbol"; exit 1; }
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Create or update the VM and its shutdown time
+        if: inputs.action == 'deploy' || inputs.action == 'start'
+        env:
+          VM_PASSWORD: ${{ secrets.VM_PASSWORD }}
+          MY_IP: ${{ secrets.MY_IP }}
+        run: |
+          off=$(date -u -d "+$HOURS hours" +%H%M)
+          az deployment group create -g "$GROUP" -n tockoo-vm -f deploy/azure/vm.bicep -o none \
+            -p vmSize="$SIZE" adminPassword="$VM_PASSWORD" allowedIp="$MY_IP" shutdownTime="$off" || {
+              # A VM without a shutdown time must not stay on.
+              az vm deallocate -g "$GROUP" -n "$VM" -o none 2>/dev/null || true
+              echo "::error::Azure could not create the VM. If it exists, it has been switched off."; exit 1; }
+          az vm start -g "$GROUP" -n "$VM" -o none
+          echo "The VM is on. Azure switches it off at **${off:0:2}:${off:2} UTC**, and at that time every day it is on." >> "$GITHUB_STEP_SUMMARY"
+      - name: Install or upgrade Tockoo
+        if: inputs.action == 'deploy'
+        run: |
+          az vm run-command invoke -g "$GROUP" -n "$VM" --command-id RunPowerShellScript --scripts @deploy/azure/setup-vm.ps1 \
+            --parameters "Repository=$GITHUB_REPOSITORY" "Commit=$GITHUB_SHA" --query "value[].message" -o tsv | tee output.txt
+          grep -q '^TOCKOO-READY' output.txt || { echo "::error::Tockoo was not installed. The output above says why. The VM still shuts down on time."; exit 1; }
+          echo "Tockoo is installed. In the Azure portal open **tockoo-vm**, choose Connect, and sign in as \`tockoo\` with your VM_PASSWORD. The key is on the desktop." >> "$GITHUB_STEP_SUMMARY"
+      - name: Switch the VM off
+        if: inputs.action == 'stop'
+        run: |
+          az vm deallocate -g "$GROUP" -n "$VM" -o none
+          echo "The VM is off. Only its disk and IP address still cost money." >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete the VM and everything that belongs to it
+        if: inputs.action == 'delete'
+        run: |
+          az deployment group create -g "$GROUP" -n delete -f deploy/azure/empty.bicep --mode Complete -o none
+          echo "Everything in the resource group tockoo-vm is deleted. Nothing costs money any more." >> "$GITHUB_STEP_SUMMARY"

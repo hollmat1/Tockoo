@@ -1,0 +1,81 @@
+# Operations
+
+To try it on one machine first, follow the [quick start](quick-start.md).
+
+## Install
+
+1. Create an empty SQL Server database and give the service account `db_owner`. Narrower permissions have not been tested, because both this product and the DTFx SQL provider create their own tables at startup.
+2. Publish: `dotnet publish src/Tockoo.Host -c Release -r win-x64 --self-contained -o publish`
+3. Write `publish/appsettings.Production.json` (below), then run `deploy/windows-service/install.ps1 -Source publish -Account 'DOMAIN\svc-tockoo$'` elevated. Running it again upgrades and keeps your settings.
+
+First machine, with the dashboard and everything else in one service:
+
+```json
+{
+  "Kestrel": { "Endpoints": { "Https": { "Url": "https://*:5443", "Certificate": { "Subject": "tockoo.example.com", "Store": "My", "Location": "LocalMachine" } } } },
+  "ConnectionStrings": { "SchedulerSql": "Server=sql01;Database=Tockoo;Integrated Security=true;Encrypt=true" },
+  "Host": { "Roles": "Web,Orchestrator,Agent" },
+  "Node": { "Id": "NodeA", "MaxConcurrentCommands": 2, "Policy": { "AllowedRoots": [ "C:\\scripts" ] } },
+  "Auth": { "Mode": "Negotiate", "Members": { "Admin": [ "DOMAIN\\Tockoo Admins" ], "Operator": [ "DOMAIN\\Operators" ], "Viewer": [ "DOMAIN\\Domain Users" ] } }
+}
+```
+
+Every other machine: `"Host": { "Roles": "Agent" }`, its own `Node` section and the connection string.
+
+The account must be able to read the certificate's private key. Plain HTTP is refused outside development unless `Auth:AllowInsecureHttp` is set, which is only right behind a proxy that ends TLS.
+
+## Settings
+
+| Setting | Meaning |
+|---|---|
+| `TaskHub:Provider` | `SqlServer` or `AzureStorage`. A storage connection may be a connection string or just an account name for managed identity. |
+| `DagSource:Provider` | `Json` (a folder, or one read-only file), `SqlServer` or `AzureBlob` |
+| `DagPolicy:Nodes` | Overrides what nodes advertise as allowed folders. `DagPolicy:AcceptRegisteredNodes: false` accepts only listed nodes. |
+| `Node:LeaseSeconds`, `HeartbeatSeconds` | 60 and 5. How long a silent agent keeps its commands before they are flagged. |
+| `Node:DrainSeconds` | 25. How long a stopping service waits for running commands. |
+| `Node:InheritEnvironment` | Extra machine variables to pass to commands. Everything else is withheld. |
+| `Node:RedactPatterns`, `MaxLogCharsPerStream` | Output redaction and limit |
+| `Auth:Mode` | `Negotiate`, `ApiKey` or `Development`. Create keys with `Tockoo.Host.exe new-api-key`. |
+| `Telemetry:Mode` | `None`, `Otlp` or `AzureMonitor` (with `APPLICATIONINSIGHTS_CONNECTION_STRING`) |
+| `Ui:TraceUrlTemplate` | Link to your trace viewer, for example `http://aspire:18888/traces/detail/{traceId}` |
+| `Retention:*` | `RunDays` 90, `LogDays` 30, `AuditDays` 365 |
+
+Any setting can also be an environment variable, with `__` for `:`. Keep secrets there or in a secret store, never in a DAG.
+
+Whoever can write to an agent's allowed folders can run code as its service account. Make them writable by administrators only.
+
+## Schedules
+
+Hosts with the `Web` role start scheduled runs, so at least one must be running. Several can run at once. Each start is recorded in the audit log.
+
+The options are described in the [README](../README.md#schedule).
+
+To change a schedule, publish a new revision; it is noticed within `Schedules:RefreshSeconds` (30). To stop one for a while, choose Pause on the overview. Set `Schedules:Enabled` to `false` on hosts that must never start runs, such as a copy of production.
+
+**A scheduled run did not start.** The overview shows why. The usual cause is an earlier run that is still open: it is still working, a machine disappeared during a job, or its DAG uses `"failurePolicy": "waitForIntervention"` and a job failed. Retry or skip the job, or cancel the run.
+
+**No schedule starts.** A definition file that cannot be read stops all of them, because the scheduler cannot tell which revision is current. The log names the file.
+
+## Monitoring
+
+`/health/live` answers while the process runs. `/health/ready` also checks the database and, on orchestrators, the task hub and event relay. Alert on it, on nodes shown as Unavailable, and on the metric `scheduler.leases.lost`.
+
+## Runbook
+
+**A run failed or needs attention.** Open it, select the failed job, read its output, fix the cause, choose Retry job. This also works after the run has ended. Finished jobs are not repeated. While a run is open, Skip job gives up on a job; jobs that need its success stay blocked. By default failed runs end and the next scheduled run starts afresh, so watch for *Failed* outcomes on the overview.
+
+**A node is lost.** Its queued work waits for it. Commands it was running show *Outcome unknown* after the lease expires. When the agent returns it reports any result it had saved locally, otherwise the attempt ends as unknown. If the machine is gone for good, check what the command did, then retry (you confirm the duplicate risk) or cancel. To move a job elsewhere, publish a new revision with another `node`.
+
+**An outcome is unknown.** Check the command's effects first. Retry only if repeating them is acceptable. Mark jobs `"idempotent": true` if they can always be repeated.
+
+**"Node ID is in use by another live agent."** Two services share a `Node:Id`. Give each machine its own. After moving an ID to a new machine, wait one lease period.
+
+**The database is unavailable.** Running commands continue; agents keep their results and output and report when it returns. Expired leases clear by themselves.
+
+**A run is stuck and its orchestration was lost** (audit shows `OrchestrationLost`). Choose Resume. It restarts from the stored state and picks up missed results.
+
+**Changing the task hub provider or name.** Active runs do not move. Preferably let them finish first. Otherwise stop every orchestrator, change the setting everywhere, start again and choose Resume on each unfinished run. Never run orchestrators with different task hubs at the same time.
+
+**A failed upgrade.** Stop the service, restore the previous program folder and, if the log mentions a newer schema, the database backup taken before the upgrade. An older build refuses to start against a newer schema.
+
+**Backup.** Back up the status database, and the DAG source if separate. After restoring it, treat commands from the lost period as unknown and use Resume.
