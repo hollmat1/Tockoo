@@ -36,8 +36,19 @@ try {
     $package = (Get-ChildItem "$work\media" -Filter 'SQLEXPR*.exe')[0].FullName
     $p = Start-Process $package "/q /x:$work\sql" -Wait -PassThru
     if ($p.ExitCode) { throw "Unpacking SQL Server failed (exit code $($p.ExitCode))." }
-    $p = Start-Process "$work\sql\setup.exe" '/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=SQLEXPRESS /SQLSYSADMINACCOUNTS="NT AUTHORITY\SYSTEM" "BUILTIN\Administrators" /TCPENABLED=0 /UPDATEENABLED=False' -Wait -PassThru
-    if ($p.ExitCode -notin 0, 3010) { throw "Installing SQL Server failed (exit code $($p.ExitCode))." }
+    $install = '/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=SQLEXPRESS /SQLSYSADMINACCOUNTS="NT AUTHORITY\SYSTEM" "BUILTIN\Administrators" /TCPENABLED=0 /UPDATEENABLED=False'
+    foreach ($try in 1..2) {
+      $p = Start-Process "$work\sql\setup.exe" $install -Wait -PassThru
+      if ($p.ExitCode -in 0, 3010) { break }
+      Write-Output "Installing SQL Server failed (exit code $($p.ExitCode))."
+      Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Setup Bootstrap\Log\Summary.txt" | Select-String 'Exit message|Error description' | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 6
+      # The usual reason that a fresh SQL Server cannot start is a disk that reports sectors over 4096 bytes.
+      fsutil fsinfo sectorinfo C: | Select-String 'PhysicalBytesPerSector' | ForEach-Object { $_.Line.Trim() }
+      # Keep nothing half installed: the next deployment would take it for a working SQL Server.
+      Start-Process "$work\sql\setup.exe" '/Q /ACTION=Uninstall /FEATURES=SQLEngine /INSTANCENAME=SQLEXPRESS' -Wait
+      if ($try -eq 2) { throw 'SQL Server could not be installed.' }
+      Write-Output 'Trying again'
+    }
   }
 
   $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')

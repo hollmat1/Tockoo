@@ -53,10 +53,12 @@ try {
   $env:DOTNET_ROOT = Split-Path (Get-Command dotnet).Source
   $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
   $env:ASPIRE_CLI_TELEMETRY_OPTOUT = 'true'; $env:ASPIRE_DASHBOARD_TELEMETRY_OPTOUT = 'true'
-  if (-not (Test-Path "$tool\aspire.exe")) {
+  # Depending on the package, .NET installs a tool as .exe or as .cmd.
+  function Find-Aspire { Get-Item "$tool\aspire.exe", "$tool\aspire.cmd" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+  if (-not (Find-Aspire)) {
     Write-Host 'Installing the Aspire dashboard'
     dotnet tool install Aspire.Cli --version $version --tool-path $tool | Out-Host
-    if ($LASTEXITCODE) { throw 'Could not install the Aspire dashboard.' }
+    if ($LASTEXITCODE -or -not (Find-Aspire)) { throw 'Could not install the Aspire dashboard.' }
   }
   if (-not (Set-Telemetry 'Otlp')) { Write-Host 'Nothing was changed.'; return }
 
@@ -67,7 +69,7 @@ try {
     } -ArgumentList $url
   }
   # Only this machine can reach these addresses, so no sign-in is needed.
-  & "$tool\aspire.exe" dashboard run --allow-anonymous --frontend-url $url --otlp-http-url http://localhost:4318 --otlp-grpc-url http://localhost:4317 --non-interactive --nologo
+  & (Find-Aspire).FullName dashboard run --allow-anonymous --frontend-url $url --otlp-http-url http://localhost:4318 --otlp-grpc-url http://localhost:4317 --non-interactive --nologo
   if ($LASTEXITCODE) { throw "The dashboard stopped (exit code $LASTEXITCODE). Is it already open in another window?" }
 }
 catch {
