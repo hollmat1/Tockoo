@@ -4,6 +4,7 @@ using DurableTask.Core;
 using DurableTask.SqlServer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Tockoo.Persistence;
 
 namespace Tockoo.Orchestration;
 
@@ -31,7 +32,7 @@ public sealed class OrchestrationBackendFactory(TaskHubOptions options, IConfigu
         switch (options.Provider.ToLowerInvariant())
         {
             case "sqlserver":
-                var sql = new SqlOrchestrationService(new SqlOrchestrationServiceSettings(Connection(options.SqlConnectionStringName), options.Name, null)
+                var sql = new SqlOrchestrationService(new SqlOrchestrationServiceSettings(Database.RecoverQuickly(Connection(options.SqlConnectionStringName)), options.Name, null)
                 {
                     MaxActiveOrchestrations = options.MaxConcurrentWorkItems, MaxConcurrentActivities = options.MaxConcurrentWorkItems,
                     // The provider backs off while idle; keep the ceiling low so an idle scheduler still reacts promptly.

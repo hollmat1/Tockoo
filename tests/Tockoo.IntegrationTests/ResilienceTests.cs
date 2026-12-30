@@ -22,9 +22,12 @@ public class ResilienceTests
         {
             await c.Until("slow has finished without a database", () => Task.FromResult(c.Trace().Contains("slow done")));
             Assert.Equal(HttpStatusCode.ServiceUnavailable, (await c.Http.GetAsync("/health/ready")).StatusCode);
-            await Task.Delay(3000);
+            await Task.Delay(8000);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await c.Http.GetAsync("/api/nodes")).StatusCode);
         }
         finally { await c.SetDatabaseAsync(online: true); }
+        // The dashboard is back at once, not after the driver has stopped repeating an old error.
+        await c.Until("the dashboard works again", async () => (await c.Http.GetAsync("/api/nodes")).IsSuccessStatusCode, 8);
         await c.WaitRunAsync(run, "Succeeded", 90);
         Assert.Equal(["slow A 1", "next A 1"], c.Starts());
         var logs = (await c.GetAsync($"/api/runs/{run}/jobs/slow/logs?attempt=1&stream=stdout")).ToJsonString();

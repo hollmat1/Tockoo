@@ -232,9 +232,10 @@ public static class Endpoints
             DagFormatException e => (422, e.Message),
             ArgumentException e => (400, e.Message),
             BadHttpRequestException e => (e.StatusCode, e.Message),
+            Microsoft.Data.SqlClient.SqlException e when Database.IsUnavailable(e) => (503, "The database is not available right now. Running jobs continue. Try again in a moment."),
             _ => (500, "Something went wrong. The server log has the details."),
         };
-        if (status == 500) c.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Tockoo.Api").LogError(error, "Request failed");
+        if (status >= 500) c.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Tockoo.Api").LogError(error, "Request failed");
         return Results.Problem(detail, statusCode: status, extensions: error is ValidationException v ? new Dictionary<string, object?> { ["errors"] = v.Errors } : null).ExecuteAsync(c);
     }
 }

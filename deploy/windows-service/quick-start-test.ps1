@@ -15,6 +15,8 @@ function WaitRun($id) {
 }
 try {
   & "$PSScriptRoot\quick-start.ps1" -SqlServer '(localdb)\.\TockooShared' -ApiKey $key
+  $path = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tockoo').ImagePath
+  if ($path -ne "`"$env:ProgramFiles\Tockoo\Tockoo.Host.exe`"") { throw "The service path is not quoted correctly: $path" }
   $run = (Call Post '/api/dags/demo/runs' '{}').runId
   WaitRun $run
   foreach ($job in 'hello', 'report') { "$job said: " + (Call Get "/api/runs/$run/jobs/$job/logs?attempt=1&stream=stdout").content }

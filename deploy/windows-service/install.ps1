@@ -26,10 +26,11 @@ if (-not (Test-Path "$InstallDir\appsettings.Production.json") -and (Test-Path "
 }
 
 if (-not $service) {
-  # Before 7.3, PowerShell passed inner quotes to programs unescaped, which would lose them. The path needs them because of its spaces.
-  $quote = if ($PSVersionTable.PSVersion -lt [version]'7.3') { '\"' } else { '"' }
-  sc.exe create $ServiceName binPath= "$quote$InstallDir\Tockoo.Host.exe$quote" start= delayed-auto obj= $Account DisplayName= 'Tockoo scheduler' | Out-Null
-  if ($LASTEXITCODE) { throw "Could not create the service (sc.exe exit code $LASTEXITCODE)." }
+  # The path has spaces, so the service needs it quoted. Start-Process passes this line on exactly as written, whereas the versions of
+  # PowerShell each treat inner quotes differently.
+  $line = 'create "{0}" binPath= "\"{1}\Tockoo.Host.exe\"" start= delayed-auto obj= "{2}" DisplayName= "Tockoo scheduler"' -f $ServiceName, $InstallDir, $Account
+  $sc = Start-Process sc.exe -ArgumentList $line -Wait -PassThru -NoNewWindow
+  if ($sc.ExitCode) { throw "Could not create the service (sc.exe exit code $($sc.ExitCode))." }
   sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null
   sc.exe failureflag $ServiceName 1 | Out-Null
 }

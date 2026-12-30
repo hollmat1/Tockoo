@@ -13,9 +13,22 @@ public sealed class Database(string connectionString, ILogger<Database> log)
     // Dapper's default maps DateTime to the old datetime type, which rounds to 3 ms and breaks exact comparisons such as paging.
     static Database() => SqlMapper.AddTypeMap(typeof(DateTime), System.Data.DbType.DateTime2);
 
+    /// <summary>
+    /// Two driver defaults get in the way when a database goes away and returns. It answers with a remembered error for up to a minute,
+    /// even when the server is back, and it pauses ten seconds inside each failed attempt while others queue behind it. Everything
+    /// that uses this connection repeats failed work itself, so both are turned off.
+    /// </summary>
+    public static string RecoverQuickly(string connectionString) =>
+        new SqlConnectionStringBuilder(connectionString) { PoolBlockingPeriod = PoolBlockingPeriod.NeverBlock, ConnectRetryCount = 0 }.ConnectionString;
+
+    private readonly string _connectionString = RecoverQuickly(connectionString);
+
+    /// <summary>True when the database could not be reached or was too busy, so the same request may work later.</summary>
+    public static bool IsUnavailable(SqlException e) => Transient.Contains(e.Number);
+
     public async Task<SqlConnection> OpenAsync(CancellationToken ct = default)
     {
-        var c = new SqlConnection(connectionString);
+        var c = new SqlConnection(_connectionString);
         try { await c.OpenAsync(ct); return c; }
         catch { await c.DisposeAsync(); throw; }
     }
