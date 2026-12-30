@@ -42,6 +42,23 @@ Any setting can also be an environment variable, with `__` for `:`. Keep secrets
 
 Whoever can write to an agent's allowed folders can run code as its service account. Make them writable by administrators only.
 
+## Schedules
+
+Hosts with the `Web` role start scheduled runs, so at least one must be running. Several can run at once. Each start is recorded in the audit log.
+
+| In the definition | Meaning |
+|---|---|
+| `cron` | Minute, hour, day of month, month, day of week. `0 2 * * *` is 02:00 daily, `*/15 8-18 * * MON-FRI` every 15 minutes in working hours, `0 6 L * *` 06:00 on the last day of the month. |
+| `timeZone` | For example `Europe/London` or `GMT Standard Time`. Default `UTC`. |
+| `ifRunning` | `skip` (default) or `start` a second run beside an unfinished one |
+| `ifMissed` | `runOnce` (default) starts the newest missed run after downtime; `skip` drops it |
+
+To change a schedule, publish a new revision; it is noticed within `Schedules:RefreshSeconds` (30). To stop one for a while, choose Pause on the overview. Set `Schedules:Enabled` to `false` on hosts that must never start runs, such as a copy of production.
+
+**A scheduled run did not start.** The overview shows why. The usual cause is an earlier run that failed and still needs attention: retry, skip or cancel it, or use `"failurePolicy": "complete"` so that failed runs end by themselves.
+
+**No schedule starts.** A definition file that cannot be read stops all of them, because the scheduler cannot tell which revision is current. The log names the file.
+
 ## Monitoring
 
 `/health/live` answers while the process runs. `/health/ready` also checks the database and, on orchestrators, the task hub and event relay. Alert on it, on nodes shown as Unavailable, and on the metric `scheduler.leases.lost`.

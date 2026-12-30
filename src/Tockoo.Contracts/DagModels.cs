@@ -21,6 +21,23 @@ public enum DependencyType { Hard, Soft }
 /// <summary>What to do once nothing more can run but a failed job is still holding back hard dependants.</summary>
 public enum FailurePolicy { WaitForIntervention, Complete }
 
+/// <summary>What a schedule does when an earlier run of the same DAG has not finished.</summary>
+public enum OverlapPolicy { Skip, Start }
+
+/// <summary>What a schedule does about start times that passed while no scheduler was running.</summary>
+public enum MissedPolicy { RunOnce, Skip }
+
+/// <summary>Starts the DAG by the clock. The newest published revision decides; a DAG without a schedule only starts by hand.</summary>
+public sealed record ScheduleDefinition
+{
+    /// <summary>Five fields: minute, hour, day of month, month, day of week.</summary>
+    public required string Cron { get; init; }
+    /// <summary>IANA or Windows time zone name.</summary>
+    public string TimeZone { get; init; } = "UTC";
+    public OverlapPolicy IfRunning { get; init; } = OverlapPolicy.Skip;
+    public MissedPolicy IfMissed { get; init; } = MissedPolicy.RunOnce;
+}
+
 public sealed record DagDefinition
 {
     public int SchemaVersion { get; init; } = 1;
@@ -29,6 +46,7 @@ public sealed record DagDefinition
     public string? Description { get; init; }
     public int MaxParallelJobs { get; init; } = 4;
     public FailurePolicy FailurePolicy { get; init; } = FailurePolicy.WaitForIntervention;
+    public ScheduleDefinition? Schedule { get; init; }
     public IReadOnlyList<JobDefinition> Jobs { get; init; } = [];
 }
 

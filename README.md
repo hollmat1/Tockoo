@@ -26,6 +26,16 @@ dotnet run --project src/Tockoo.Host
 
 Open http://localhost:5480. Publish a DAG with `POST /api/dags`, then `POST /api/dags/{id}/revisions/{revision}/publish`, or set `DagSource__JsonPath` to a JSON file. [samples/dag.json](samples/dag.json) shows the format; it refers to nodes NodeA, NodeB and NodeC, so adjust it to your machines.
 
+## Start a DAG on a schedule
+
+Add a cron schedule to the definition and publish it:
+
+```json
+"schedule": { "cron": "0 2 * * MON-FRI", "timeZone": "Europe/London" }
+```
+
+The dashboard shows the next start and lets operators pause it. See [Operations](docs/operations.md#schedules) for overlapping and missed starts. DAGs without a schedule start only by hand.
+
 ## Tests
 
 ```powershell

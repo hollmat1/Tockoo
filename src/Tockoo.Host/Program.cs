@@ -35,7 +35,7 @@ if ((config["Dispatch:Provider"] ?? "SqlServer") != "SqlServer") throw new Inval
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(config.GetValue("Node:DrainSeconds", 25) + 30));
 builder.Services.AddSchedulerTelemetry(config, node, builder.Environment.EnvironmentName);
 builder.Services.AddSingleton(p => new Database(Connection(config["Database:ConnectionStringName"] ?? "SchedulerSql"), p.GetRequiredService<ILogger<Database>>()));
-builder.Services.AddSingleton<IRunRepository, RunRepository>().AddSingleton<ICommandDispatcher, SqlCommandDispatcher>().AddSingleton<INodeRegistry, SqlNodeRegistry>();
+builder.Services.AddSingleton<IRunRepository, RunRepository>().AddSingleton<IScheduleRepository, ScheduleRepository>().AddSingleton<ICommandDispatcher, SqlCommandDispatcher>().AddSingleton<INodeRegistry, SqlNodeRegistry>();
 var health = builder.Services.AddHealthChecks().AddCheck<DatabaseHealth>("database");
 
 Database? dagDatabase = null;

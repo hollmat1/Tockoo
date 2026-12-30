@@ -167,6 +167,21 @@ Recommended JSON format (also the canonical payload stored in SQL or Blob):
 
 For `.bat` and `.cmd`, execute via `cmd.exe` with carefully constructed arguments; for `.ps1`, use an explicitly configured PowerShell executable with `-File`; for `.exe`, launch directly. Do **not** concatenate user-controlled strings into shell commands. Preserve argument boundaries, enforce an executable allow-list and validate paths. The service identity must have appropriate local permissions.
 
+### Schedules
+
+A DAG starts by hand (dashboard or API) or by an optional cron schedule in its definition:
+
+```json
+"schedule": { "cron": "0 2 * * MON-FRI", "timeZone": "Europe/London", "ifRunning": "skip", "ifMissed": "runOnce" }
+```
+
+- `cron` has five fields: minute, hour, day of month, month, day of week. `timeZone` is an IANA or Windows name and defaults to `UTC`.
+- `ifRunning`: `skip` (default) does not start while an earlier run of the DAG is unfinished, **including one waiting for intervention**; `start` allows overlap.
+- `ifMissed`: `runOnce` (default) starts one run, for the newest missed time, once the scheduler is back; `skip` drops starts more than five minutes late.
+- The newest published revision decides. Operators can pause and resume a schedule without publishing; starts that passed during a pause are not made up.
+- When clocks go forward, a time that does not exist runs right after the gap. When they go back, a fixed time runs once.
+- At most one run exists per DAG and scheduled time, whatever crashes and however many hosts compete.
+
 ### Definition lifecycle
 
 `Draft -> Validated -> Published -> Retired`.
@@ -191,11 +206,12 @@ Use interfaces/factories, e.g. `IOrchestrationBackendFactory`, `IDagDefinitionRe
 ### Application-owned schema (conceptual)
 
 - `Tockoo_DagDefinitions(dagId, revision, schemaVersion, contentHash, json, status, createdUtc, publishedUtc)`
-- `Tockoo_DagRuns(runId, dagId, revision, snapshotJson, dtfxInstanceId, status, startedUtc, endedUtc, createdBy)`
+- `Tockoo_DagRuns(runId, dagId, revision, snapshotJson, dtfxInstanceId, status, startedUtc, endedUtc, createdBy, scheduledForUtc)`
 - `Tockoo_JobRuns(runId, jobId, assignedNode, status, startedUtc, endedUtc, latestAttempt, lastExitCode)`
 - `Tockoo_JobAttempts(runId, jobId, attempt, correlationId, traceId, spanId, actualNode, status, exitCode, startedUtc, endedUtc, errorSummary)`
 - `Tockoo_JobLogChunks(runId, jobId, attempt, stream, sequence, content, timestampUtc)` (or Blob references for large logs)
 - `Tockoo_DispatchCommands(commandId, runId, jobId, attempt, targetNode, status, leaseOwner, leaseUntilUtc, payloadHash)`
+- `Tockoo_Schedules(dagId, cron, timeZone, paused, nextUtc, lastDueUtc, lastRunId, lastResult)`
 - `Tockoo_NodeHeartbeats(nodeId, lastSeenUtc, version, capabilities, status)`
 - `Tockoo_AuditEvents(id, actor, action, target, timestampUtc, metadata)`
 
@@ -547,7 +563,7 @@ Use this checklist as the delivery backlog. Mark an item `[x]` only after the co
 - Whether the application-owned status store is always SQL or also supports a second backend. This specification assumes SQL initially.
 - Definition of terminal `Skipped` for soft dependencies; default is not accepted.
 - Behaviour when an operator retries a failed upstream after soft downstream jobs have completed; default is no automatic invalidation.
-- Recurrence triggers, schedules, time zones and missed-run policy; deliberately deferred because no recurrence semantics were agreed.
+- ~~Recurrence triggers, schedules, time zones and missed-run policy~~: decided. See "Schedules" in section 5.
 - Supported command sandbox/allow-list policy, process tree cancellation and maximum log size.
 - ~~Dashboard hosting topology~~: decided. The dashboard can share a host with any other role in every environment.
 - Authentication provider: Windows sign-in and API keys are implemented; Entra ID is not.

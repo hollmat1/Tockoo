@@ -78,8 +78,13 @@ public sealed class DagCatalog(IDagDefinitionRepository store, IDagValidator val
             : await GetAsync(dagId, revision, ct);
         if (record.Status != DefinitionStatus.Published) throw new ConflictException($"Revision {record.Revision} is {record.Status}; only published revisions can run.");
         var dag = DagParser.Parse(record.Json);
-        // Files and blobs can be edited outside the publishing API, so check once more before anything is scheduled.
-        if (await CheckAsync(dag, ct) is { Count: > 0 } errors) throw new ValidationException(errors);
+        await EnsureRunnableAsync(dag, ct);
         return await runs.CreateRunAsync(new(actor, key, "StartRun", $"{dagId}/{revision ?? "latest"}"), dag, ct);
+    }
+
+    /// <summary>Files and blobs can be edited outside the publishing API, so definitions are checked once more before anything starts.</summary>
+    public async Task EnsureRunnableAsync(DagDefinition dag, CancellationToken ct)
+    {
+        if (await CheckAsync(dag, ct) is { Count: > 0 } errors) throw new ValidationException(errors);
     }
 }

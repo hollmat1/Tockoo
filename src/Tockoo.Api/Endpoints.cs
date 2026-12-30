@@ -39,6 +39,7 @@ public static class Endpoints
         services.AddTockooAuth(config, env, stateDirectory);
         var policy = config.GetSection("DagPolicy").Get<DagPolicyOptions>() ?? new();
         services.AddSingleton(policy).AddSingleton<IDagValidator>(new DagValidator(policy.MaxJobs)).AddSingleton<DagCatalog>();
+        services.AddSingleton(config.GetSection("Schedules").Get<ScheduleOptions>() ?? new()).AddHostedService<ScheduleService>();
         services.ConfigureHttpJsonOptions(o =>
         {
             o.SerializerOptions.Converters.Add(new UtcDateTimeConverter());
@@ -107,18 +108,22 @@ public static class Endpoints
         app.MapDelete("/api/session", (HttpContext c) => c.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme)).AllowAnonymous();
     }
 
+    private static object Describe(ScheduleDefinition s, ScheduleRow? r) => new
+        { s.Cron, s.TimeZone, s.IfRunning, s.IfMissed, Paused = r?.Paused ?? false, r?.NextUtc, r?.LastDueUtc, r?.LastRunId, r?.LastResult };
     private static object Describe(DagRecord r) => new { r.DagId, r.Revision, r.Status, r.ContentHash, r.CreatedUtc, r.PublishedUtc };
 
     private static void MapDags(RouteGroupBuilder api)
     {
-        api.MapGet("/dags", async (DagCatalog catalog, IRunRepository runs, CancellationToken ct) =>
+        api.MapGet("/dags", async (DagCatalog catalog, IRunRepository runs, IScheduleRepository schedules, CancellationToken ct) =>
         {
+            var state = (await schedules.ListAsync(ct)).ToDictionary(r => r.DagId, StringComparer.OrdinalIgnoreCase);
             var last = (await runs.LastRunsAsync(ct)).ToDictionary(r => r.DagId, StringComparer.OrdinalIgnoreCase);
             return (await catalog.ListAsync(null, ct)).GroupBy(r => r.DagId).OrderBy(g => g.Key).Select(g =>
             {
                 var latest = DagCatalog.Latest(g);
                 var dag = latest is null ? null : DagParser.Parse(latest.Json);
-                return new { DagId = g.Key, LatestRevision = latest?.Revision, dag?.Description, Jobs = dag?.Jobs.Count, Revisions = g.Count(), LastRun = last.GetValueOrDefault(g.Key) };
+                return new { DagId = g.Key, LatestRevision = latest?.Revision, dag?.Description, Jobs = dag?.Jobs.Count, Revisions = g.Count(), LastRun = last.GetValueOrDefault(g.Key),
+                    Schedule = dag?.Schedule is { } s ? Describe(s, state.GetValueOrDefault(g.Key)) : null };
             });
         });
         api.MapGet("/dags/{dagId}/revisions", async (string dagId, DagCatalog catalog, CancellationToken ct) =>
@@ -140,6 +145,16 @@ public static class Endpoints
         foreach (var (verb, status) in new[] { ("validate", DefinitionStatus.Validated), ("publish", DefinitionStatus.Published), ("retire", DefinitionStatus.Retired) })
             Mutation(api.MapPost($"/dags/{{dagId}}/revisions/{{revision}}/{verb}", async (string dagId, string revision, ClaimsPrincipal user, DagCatalog catalog, CancellationToken ct) =>
                 Describe(await catalog.MoveAsync(dagId, revision, status, Actor(user), ct))), Roles.Admin);
+
+        foreach (var paused in new[] { true, false })
+            Mutation(api.MapPost($"/dags/{{dagId}}/schedule/{(paused ? "pause" : "resume")}", async (string dagId, ClaimsPrincipal user, IScheduleRepository schedules, CancellationToken ct) =>
+            {
+                var row = (await schedules.ListAsync(ct)).FirstOrDefault(r => r.DagId.Equals(dagId, StringComparison.OrdinalIgnoreCase) && r.Cron is not null)
+                    ?? throw new NotFoundException($"'{dagId}' has no active schedule. A new one can take a moment to appear.");
+                // Start times that passed during a pause are not made up.
+                await schedules.SetPausedAsync(Actor(user), row.DagId, paused, ScheduleClock.Next(row.Cron!, row.TimeZone!, row.NowUtc), ct);
+                return Results.NoContent();
+            }), Roles.Operator);
 
         Mutation(api.MapPost("/dags/{dagId}/runs", async (string dagId, StartRunRequest? body, HttpContext c, DagCatalog catalog, CancellationToken ct) =>
         {

@@ -15,3 +15,4 @@
 | 11 | `Database:AutoMigrate` is on by default. | Simple upgrades. Turn it off where the service account may not change the schema. |
 | 12 | Reads for the dashboard use snapshot isolation; startup turns on `ALLOW_SNAPSHOT_ISOLATION`. | Lock-based reads deadlocked with scheduling steps and stalled runs for five seconds. |
 | 13 | Every table, constraint and index name starts with `Tockoo_`. | The database can be shared without name clashes. DTFx keeps its own tables in the separate `dt` schema. |
+| 14 | Cron schedules are part of the versioned definition. The web role starts them, and a unique index allows one run per DAG and time. | Schedule changes are reviewed and audited like job changes, and the web role is the one that reads the DAG source. |

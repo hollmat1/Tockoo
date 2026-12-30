@@ -26,7 +26,7 @@ public sealed record Operation(string Actor, string Key, string Action, string T
 }
 
 public sealed record RunSummary(string RunId, string DagId, string Revision, string Status, bool CancelRequested, DateTime CreatedUtc,
-    DateTime? StartedUtc, DateTime? EndedUtc, string CreatedBy, string? TraceParent, int FailedJobs, int SucceededJobs, int TotalJobs)
+    DateTime? StartedUtc, DateTime? EndedUtc, string CreatedBy, string? TraceParent, DateTime? ScheduledForUtc, int FailedJobs, int SucceededJobs, int TotalJobs)
 {
     public string? TraceId => TraceParent?.Split('-') is { Length: 4 } p ? p[1] : null;
 }
@@ -73,7 +73,7 @@ public sealed class RunRepository(Database db) : IRunRepository
     private static T Parse<T>(string json) => JsonSerializer.Deserialize<T>(json, SchedulerJson.Options)!;
 
     private const string OperatorKinds = $"('{RunEventKinds.RetryJob}','{RunEventKinds.SkipJob}','{RunEventKinds.CancelRun}')";
-    private const string TerminalStates = "('Succeeded','CompletedWithFailures','Failed','Cancelled')";
+    internal const string TerminalStates = "('Succeeded','CompletedWithFailures','Failed','Cancelled')";
 
     public static Task AddEventAsync(SqlConnection c, SqlTransaction tx, string runId, RunEvent e) => c.ExecuteAsync(
         "INSERT Tockoo_RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, @Kind, @json, SYSUTCDATETIME())", new { runId, e.Kind, json = Json(e) }, tx);
@@ -95,10 +95,10 @@ public sealed class RunRepository(Database db) : IRunRepository
     }, ct);
 
     /// <summary>Holds a named lock until the transaction ends. Unlike key-range locks on missing rows, two holders cannot deadlock on insert.</summary>
-    private static Task LockAsync(SqlConnection c, SqlTransaction tx, string name) => c.ExecuteAsync(
+    internal static Task LockAsync(SqlConnection c, SqlTransaction tx, string name) => c.ExecuteAsync(
         "DECLARE @r int; EXEC @r = sp_getapplock @name, 'Exclusive', 'Transaction', 20000; IF @r < 0 THROW 50000, 'Timed out waiting for a concurrent request.', 1;", new { name }, tx);
 
-    private static Task InsertAuditAsync(SqlConnection c, SqlTransaction? tx, string actor, string action, string target, object? metadata) => c.ExecuteAsync(
+    internal static Task InsertAuditAsync(SqlConnection c, SqlTransaction? tx, string actor, string action, string target, object? metadata) => c.ExecuteAsync(
         "INSERT Tockoo_AuditEvents(Actor, Action, Target, TimestampUtc, Metadata) VALUES(@actor, @action, @target, SYSUTCDATETIME(), @json)",
         new { actor, action, target, json = metadata is null ? null : Json(metadata) }, tx);
 
@@ -107,34 +107,42 @@ public sealed class RunRepository(Database db) : IRunRepository
 
     public async Task<string> CreateRunAsync(Operation op, DagDefinition dag, CancellationToken ct)
     {
-        var json = DagParser.Canonicalize(dag);
-        var hash = DagParser.Hash(json);
+        var hash = DagParser.Hash(DagParser.Canonicalize(dag));
         using var span = SchedulerTelemetry.Source.StartActivity("run.start", ActivityKind.Producer);
         var created = false;
         var id = await OperateAsync(op, new { dag.Revision, hash }, async (c, tx) =>
         {
-            await LockAsync(c, tx, $"pin-{DagParser.Hash($"{dag.DagId}/{dag.Revision}".ToLowerInvariant())}");
-            var pinned = await c.QuerySingleOrDefaultAsync<string>(
-                "SELECT ContentHash FROM Tockoo_DagRevisionPins WHERE DagId = @DagId AND Revision = @Revision", new { dag.DagId, dag.Revision }, tx);
-            if (pinned is null) await c.ExecuteAsync("INSERT Tockoo_DagRevisionPins VALUES(@DagId, @Revision, @hash)", new { dag.DagId, dag.Revision, hash }, tx);
-            else if (pinned != hash)
-                throw new ConflictException($"Revision {dag.Revision} of '{dag.DagId}' has changed since it was first run. Published revisions are immutable; use a new revision.");
-
-            var runId = Guid.CreateVersion7().ToString("N");
-            span?.SetTag("run.id", runId).SetTag("dag.id", dag.DagId).SetTag("dag.revision", dag.Revision);
-            await c.ExecuteAsync("""
-                INSERT Tockoo_DagRuns(RunId, DagId, Revision, ContentHash, SnapshotJson, DtfxInstanceId, Generation, AppliedSequence, Status, CreatedUtc, CreatedBy, TraceParent)
-                VALUES(@runId, @DagId, @Revision, @hash, @json, @runId, 0, 0, 'Pending', SYSUTCDATETIME(), @Actor, @trace)
-                """, new { runId, dag.DagId, dag.Revision, hash, json, op.Actor, trace = span?.Id }, tx);
-            await c.ExecuteAsync("INSERT Tockoo_JobRuns(RunId, JobId, AssignedNode, Status, LatestAttempt, AutoAttemptsUsed, OutcomeUnknown) VALUES(@runId, @Id, @Node, 'Pending', 0, 0, 0)",
-                dag.Jobs.Select(j => new { runId, j.Id, j.Node }), tx);
-            await c.ExecuteAsync("INSERT Tockoo_RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, 'Start', @input, SYSUTCDATETIME())",
-                new { runId, input = Json(new RunInput(runId, 0, dag)) }, tx);
+            var runId = await InsertRunAsync(c, tx, dag, op.Actor, null, span);
             created = true;
             return runId;
         }, ct);
         if (created) SchedulerTelemetry.RunsStarted.Add(1, new KeyValuePair<string, object?>("dag.id", dag.DagId));
         return id;
+    }
+
+    /// <summary>Writes a new run with its jobs and start event. The caller owns the transaction.</summary>
+    internal static async Task<string> InsertRunAsync(SqlConnection c, SqlTransaction tx, DagDefinition dag, string actor, DateTime? scheduledFor, Activity? span)
+    {
+        var json = DagParser.Canonicalize(dag);
+        var hash = DagParser.Hash(json);
+        await LockAsync(c, tx, $"pin-{DagParser.Hash($"{dag.DagId}/{dag.Revision}".ToLowerInvariant())}");
+        var pinned = await c.QuerySingleOrDefaultAsync<string>(
+            "SELECT ContentHash FROM Tockoo_DagRevisionPins WHERE DagId = @DagId AND Revision = @Revision", new { dag.DagId, dag.Revision }, tx);
+        if (pinned is null) await c.ExecuteAsync("INSERT Tockoo_DagRevisionPins VALUES(@DagId, @Revision, @hash)", new { dag.DagId, dag.Revision, hash }, tx);
+        else if (pinned != hash)
+            throw new ConflictException($"Revision {dag.Revision} of '{dag.DagId}' has changed since it was first run. Published revisions are immutable; use a new revision.");
+
+        var runId = Guid.CreateVersion7().ToString("N");
+        span?.SetTag("run.id", runId).SetTag("dag.id", dag.DagId).SetTag("dag.revision", dag.Revision);
+        await c.ExecuteAsync("""
+            INSERT Tockoo_DagRuns(RunId, DagId, Revision, ContentHash, SnapshotJson, DtfxInstanceId, Generation, AppliedSequence, Status, CreatedUtc, CreatedBy, TraceParent, ScheduledForUtc)
+            VALUES(@runId, @DagId, @Revision, @hash, @json, @runId, 0, 0, 'Pending', SYSUTCDATETIME(), @actor, @trace, @scheduledFor)
+            """, new { runId, dag.DagId, dag.Revision, hash, json, actor, trace = span?.Id, scheduledFor }, tx);
+        await c.ExecuteAsync("INSERT Tockoo_JobRuns(RunId, JobId, AssignedNode, Status, LatestAttempt, AutoAttemptsUsed, OutcomeUnknown) VALUES(@runId, @Id, @Node, 'Pending', 0, 0, 0)",
+            dag.Jobs.Select(j => new { runId, j.Id, j.Node }), tx);
+        await c.ExecuteAsync("INSERT Tockoo_RunEvents(RunId, Kind, PayloadJson, CreatedUtc) VALUES(@runId, 'Start', @input, SYSUTCDATETIME())",
+            new { runId, input = Json(new RunInput(runId, 0, dag)) }, tx);
+        return runId;
     }
 
     private sealed record RunRow(string Status, int Generation, long AppliedSequence, string SnapshotJson, string? TraceParent, bool CancelRequested);
@@ -347,7 +355,7 @@ public sealed class RunRepository(Database db) : IRunRepository
         db.ReadAsync<IReadOnlyList<T>>(async (c, tx) => [.. await c.QueryAsync<T>(new CommandDefinition(sql, args, tx, cancellationToken: ct))], ct);
 
     private const string SummaryColumns = """
-        r.RunId, r.DagId, r.Revision, r.Status, r.CancelRequested, r.CreatedUtc, r.StartedUtc, r.EndedUtc, r.CreatedBy, r.TraceParent,
+        r.RunId, r.DagId, r.Revision, r.Status, r.CancelRequested, r.CreatedUtc, r.StartedUtc, r.EndedUtc, r.CreatedBy, r.TraceParent, r.ScheduledForUtc,
         (SELECT COUNT(*) FROM Tockoo_JobRuns j WHERE j.RunId = r.RunId AND j.Status = 'Failed') FailedJobs,
         (SELECT COUNT(*) FROM Tockoo_JobRuns j WHERE j.RunId = r.RunId AND j.Status = 'Succeeded') SucceededJobs,
         (SELECT COUNT(*) FROM Tockoo_JobRuns j WHERE j.RunId = r.RunId) TotalJobs
