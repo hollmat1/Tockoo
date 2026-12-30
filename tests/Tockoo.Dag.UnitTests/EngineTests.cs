@@ -54,7 +54,7 @@ public class EngineTests
     [Fact]
     public void Failure_blocks_hard_dependants_and_releases_soft_ones()
     {
-        var e = Start(Dag("a", "hard:a", "soft:~a", "after:hard", "softAfterBlocked:~hard"), out _);
+        var e = Start(Dag("a", "hard:a", "soft:~a", "after:hard", "softAfterBlocked:~hard") with { FailurePolicy = FailurePolicy.WaitForIntervention }, out _);
         var p = Finish(e, "a", AttemptOutcome.Failed)!;
         Assert.Equal(["soft"], p.Dispatch);
         Assert.Equal(RunState.WaitingForIntervention, p.RunState);
@@ -120,7 +120,7 @@ public class EngineTests
     public void Unknown_outcome_is_only_retried_automatically_when_idempotent()
     {
         var dag = Dag("safe", "unsafe");
-        dag = dag with { Jobs = [.. dag.Jobs.Select(j => j with { Idempotent = j.Id == "safe", Retry = new() { MaxAttempts = 5 } })] };
+        dag = dag with { FailurePolicy = FailurePolicy.WaitForIntervention, Jobs = [.. dag.Jobs.Select(j => j with { Idempotent = j.Id == "safe", Retry = new() { MaxAttempts = 5 } })] };
         var e = Start(dag, out _);
         Finish(e, "safe", AttemptOutcome.Unknown);
         Assert.Equal(RetryScheduled, e.StateOf("safe"));
@@ -169,9 +169,9 @@ public class EngineTests
     }
 
     [Fact]
-    public void Complete_policy_finishes_instead_of_waiting()
+    public void By_default_a_failed_run_ends_instead_of_waiting()
     {
-        var e = Start(Dag("a", "b:a", "c") with { FailurePolicy = FailurePolicy.Complete }, out _);
+        var e = Start(Dag("a", "b:a", "c"), out _);
         Finish(e, "c");
         Assert.Equal(RunState.Failed, Finish(e, "a", AttemptOutcome.Failed)!.RunState);
         e = Start(Dag("a", "b:~a"), out _);

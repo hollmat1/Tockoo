@@ -42,6 +42,20 @@ public class ScheduleTests
     }
 
     [Fact]
+    public void Readme_example_is_valid_and_every_option_is_documented()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(dir!.FullName, "Tockoo.sln"))) dir = dir.Parent;
+        var readme = File.ReadAllText(Path.Combine(dir.FullName, "README.md")).ReplaceLineEndings("\n");
+        var policy = new CommandPolicy { AllowedRoots = [@"C:\scripts"] };
+        var example = DagParser.Parse(readme.Split("```json\n")[1].Split("```")[0]);
+        Assert.Empty(new DagValidator().Validate(example, new Dictionary<string, CommandPolicy> { ["NodeA"] = policy, ["NodeB"] = policy }));
+        foreach (var type in new[] { typeof(DagDefinition), typeof(ScheduleDefinition), typeof(JobDefinition), typeof(RetryPolicy), typeof(DependencyDefinition) })
+            foreach (var p in type.GetProperties())
+                Assert.Contains($"`{char.ToLowerInvariant(p.Name[0])}{p.Name[1..]}`", readme);
+    }
+
+    [Fact]
     public void A_dag_without_a_schedule_keeps_its_content_hash() =>
         Assert.DoesNotContain("schedule\"", DagParser.Canonicalize(EngineTests.Dag("a")));
 }

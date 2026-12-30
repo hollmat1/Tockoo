@@ -31,6 +31,7 @@ public sealed class Cluster : IAsyncDisposable
     public int Port => _port;
     /// <summary>Settings that override the defaults of hosts started from now on.</summary>
     public Dictionary<string, string> Extra { get; } = [];
+    public bool WaitOnFailure;
     public string Backend = "SqlServer", Source = "Json";
 
     public Cluster()
@@ -167,7 +168,7 @@ public sealed class Cluster : IAsyncDisposable
 
     public async Task PublishAsync(string dagId, string revision, params object[] jobs)
     {
-        await OkAsync(PostAsync("/api/dags", new { dagId, revision, jobs }));
+        await OkAsync(PostAsync("/api/dags", new { dagId, revision, failurePolicy = WaitOnFailure ? "waitForIntervention" : "complete", jobs }));
         await OkAsync(PostAsync($"/api/dags/{dagId}/revisions/{revision}/publish"));
     }
 

@@ -46,16 +46,11 @@ Whoever can write to an agent's allowed folders can run code as its service acco
 
 Hosts with the `Web` role start scheduled runs, so at least one must be running. Several can run at once. Each start is recorded in the audit log.
 
-| In the definition | Meaning |
-|---|---|
-| `cron` | Minute, hour, day of month, month, day of week. `0 2 * * *` is 02:00 daily, `*/15 8-18 * * MON-FRI` every 15 minutes in working hours, `0 6 L * *` 06:00 on the last day of the month. |
-| `timeZone` | For example `Europe/London` or `GMT Standard Time`. Default `UTC`. |
-| `ifRunning` | `skip` (default) or `start` a second run beside an unfinished one |
-| `ifMissed` | `runOnce` (default) starts the newest missed run after downtime; `skip` drops it |
+The options are described in the [README](../README.md#schedule).
 
 To change a schedule, publish a new revision; it is noticed within `Schedules:RefreshSeconds` (30). To stop one for a while, choose Pause on the overview. Set `Schedules:Enabled` to `false` on hosts that must never start runs, such as a copy of production.
 
-**A scheduled run did not start.** The overview shows why. The usual cause is an earlier run that failed and still needs attention: retry, skip or cancel it, or use `"failurePolicy": "complete"` so that failed runs end by themselves.
+**A scheduled run did not start.** The overview shows why. The usual cause is an earlier run that is still open: it is still working, a machine disappeared during a job, or its DAG uses `"failurePolicy": "waitForIntervention"` and a job failed. Retry or skip the job, or cancel the run.
 
 **No schedule starts.** A definition file that cannot be read stops all of them, because the scheduler cannot tell which revision is current. The log names the file.
 
@@ -65,7 +60,7 @@ To change a schedule, publish a new revision; it is noticed within `Schedules:Re
 
 ## Runbook
 
-**A run needs attention.** Open it, select the failed job, read its output, fix the cause, choose Retry job. Finished jobs are not repeated. Skip job gives up on it; jobs that need its success stay blocked.
+**A run failed or needs attention.** Open it, select the failed job, read its output, fix the cause, choose Retry job. This also works after the run has ended. Finished jobs are not repeated. While a run is open, Skip job gives up on a job; jobs that need its success stay blocked. By default failed runs end and the next scheduled run starts afresh, so watch for *Failed* outcomes on the overview.
 
 **A node is lost.** Its queued work waits for it. Commands it was running show *Outcome unknown* after the lease expires. When the agent returns it reports any result it had saved locally, otherwise the attempt ends as unknown. If the machine is gone for good, check what the command did, then retry (you confirm the duplicate risk) or cancel. To move a job elsewhere, publish a new revision with another `node`.
 

@@ -18,7 +18,10 @@ public static class SchedulerJson
 
 public enum DependencyType { Hard, Soft }
 
-/// <summary>What to do once nothing more can run but a failed job is still holding back hard dependants.</summary>
+/// <summary>
+/// What to do once nothing more can run but a failed job is still holding back hard dependants. Complete ends the run, so the next
+/// scheduled one can start; its failed jobs can still be retried. WaitForIntervention keeps it open for an operator.
+/// </summary>
 public enum FailurePolicy { WaitForIntervention, Complete }
 
 /// <summary>What a schedule does when an earlier run of the same DAG has not finished.</summary>
@@ -45,7 +48,7 @@ public sealed record DagDefinition
     public required string Revision { get; init; }
     public string? Description { get; init; }
     public int MaxParallelJobs { get; init; } = 4;
-    public FailurePolicy FailurePolicy { get; init; } = FailurePolicy.WaitForIntervention;
+    public FailurePolicy FailurePolicy { get; init; } = FailurePolicy.Complete;
     public ScheduleDefinition? Schedule { get; init; }
     public IReadOnlyList<JobDefinition> Jobs { get; init; } = [];
 }

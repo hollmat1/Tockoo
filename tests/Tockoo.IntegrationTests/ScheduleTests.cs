@@ -114,5 +114,20 @@ public class ScheduleTests
         await HandledAsync(c, "nightly");
         await c.WaitRunAsync((string)Assert.Single(await RunsAsync(c, "nightly"))!["runId"]!, "Succeeded");
         Assert.Equal(["nightly A 1"], c.Starts());
+
+        // A failed run with blocked jobs ends by itself, so the next start is not held up. This one uses all the defaults.
+        await c.OkAsync(c.PostAsync("/api/dags", new { dagId = "flaky", revision = "1", schedule = new { cron = Yearly }, jobs = new object[] {
+            new { id = "bad", node = "A", executable = c.Script("bad", failUnless: "fixed") }, new { id = "next", node = "A", executable = c.Script("next"), dependsOn = new[] { new { jobId = "bad" } } } } }));
+        await c.OkAsync(c.PostAsync("/api/dags/flaky/revisions/1/publish"));
+        await KnownAsync(c, "flaky");
+        await MakeDueAsync(c, "flaky");
+        await HandledAsync(c, "flaky");
+        await c.WaitRunAsync((string)Assert.Single(await RunsAsync(c, "flaky"))!["runId"]!, "Failed");
+        await c.QueryAsync<int>("UPDATE Tockoo_DagRuns SET ScheduledForUtc = DATEADD(year, -1, ScheduledForUtc) WHERE DagId = 'flaky'; SELECT @@ROWCOUNT");
+        c.SetFlag("fixed");
+        await MakeDueAsync(c, "flaky");
+        await HandledAsync(c, "flaky");
+        await c.WaitRunAsync((string)(await RunsAsync(c, "flaky"))[0]!["runId"]!, "Succeeded");
+        Assert.Equal(2, (await RunsAsync(c, "flaky")).Count);
     }
 }

@@ -11,7 +11,7 @@ public class OrchestratorRecoveryTests
     private static object[] After(params string[] ids) => [.. ids.Select(i => new { jobId = i })];
 
     [ClusterFact]
-    public async Task Failed_job_blocks_waits_and_can_be_retried_alone()
+    public async Task Failed_job_blocks_and_can_be_retried_alone_after_the_run_ended()
     {
         await using var c = new Cluster();
         await c.StartAsync("A", "Web,Orchestrator,Agent");
@@ -19,7 +19,7 @@ public class OrchestratorRecoveryTests
             new { id = "ok", node = "A", executable = c.Script("ok", print: "password=hunter2") },
             new { id = "bad", node = "A", executable = c.Script("bad", failUnless: "fixed"), dependsOn = After("ok"), retry = new { maxAttempts = 2, initialDelaySeconds = 1 } },
             new { id = "next", node = "A", executable = c.Script("next"), dependsOn = After("bad") });
-        await c.WaitRunAsync(run, "WaitingForIntervention");
+        await c.WaitRunAsync(run, "Failed");
         Assert.Equal("Blocked", (string)(await c.JobAsync(run, "next"))["status"]!);
         var bad = await c.JobAsync(run, "bad");
         Assert.Equal((2, 7), ((int)bad["latestAttempt"]!, (int)bad["lastExitCode"]!)); // one automatic retry happened
@@ -71,7 +71,7 @@ public class OrchestratorRecoveryTests
     [ClusterFact]
     public async Task Provider_cutover_needs_an_explicit_resume_and_keeps_results()
     {
-        await using var c = new Cluster();
+        await using var c = new Cluster { WaitOnFailure = true };
         await c.StartAsync("A", "Web,Orchestrator,Agent");
         var run = await c.PublishAndRunAsync("cutover",
             new { id = "done", node = "A", executable = c.Script("done1") },

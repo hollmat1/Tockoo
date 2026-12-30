@@ -106,7 +106,7 @@ Examples:
 7. On failure, apply retry policy or persist terminal `Failed`, allowing soft downstream jobs to become ready and hard downstream jobs to remain blocked.
 8. Wait durably for work completion, timers or external operator events; never busy-spin.
 9. Recompute eligibility after every relevant state change.
-10. Finish when all jobs are terminal and no recoverable hard blocks remain, or stay `WaitingForIntervention` according to run policy.
+10. Finish when all jobs are terminal and no recoverable hard blocks remain, or stay `WaitingForIntervention` according to `failurePolicy`: `complete` (default) ends the run so the next scheduled one can start, `waitForIntervention` keeps it open. A job whose machine disappeared always keeps the run open.
 
 ### Replay safety
 
