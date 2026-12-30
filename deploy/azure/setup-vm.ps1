@@ -65,11 +65,26 @@ try {
     $tools = "$env:ProgramFiles\Tockoo Updater"
     New-Item -ItemType Directory -Force $tools | Out-Null
     Copy-Item "$source\deploy\azure\update.ps1" $tools -Force
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\Update Tockoo.lnk")
-    $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tools\update.ps1`""
-    $link.Description = 'Install the newest tested version of Tockoo'
-    $link.Save()
+    $links = @{ 'Update Tockoo' = 'update.ps1' }
+    if (Test-Path "$source\deploy\windows-service\telemetry.ps1") {
+      Copy-Item "$source\deploy\windows-service\telemetry.ps1" $tools -Force
+      $links['Tockoo telemetry'] = 'telemetry.ps1'
+    }
+    foreach ($name in $links.Keys) {
+      $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\$name.lnk")
+      $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+      $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tools\$($links[$name])`""
+      $link.Save()
+    }
+    # Give an older installation the examples added since, once. The copy in the tools folder remembers that, so deleted examples stay deleted.
+    if (Test-Path "$source\samples\quick-start\sales.json") {
+      $dag = "$env:ProgramFiles\Tockoo\dags\sales.json"
+      if (-not (Test-Path "$tools\sales.json") -and -not (Test-Path $dag) -and (Test-Path 'C:\tockoo-demo')) {
+        Copy-Item "$source\samples\quick-start\step.bat" 'C:\tockoo-demo'
+        Copy-Item "$source\samples\quick-start\sales.json" $dag
+      }
+      Copy-Item "$source\samples\quick-start\sales.json" $tools -Force
+    }
   }
 
   foreach ($i in 1..90) {

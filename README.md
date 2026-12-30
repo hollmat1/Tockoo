@@ -132,7 +132,7 @@ Failures and timeouts are retried. A command that the machine's rules refuse is 
 | Option | Default | Meaning |
 |---|---|---|
 | `jobId` | required | The job to wait for |
-| `type` | `hard` | `hard`: it must succeed. `soft`: it must have ended, successfully or not. |
+| `type` | `hard` | `hard`: it must succeed. `soft`: it must have ended, successfully or not. A blocked job has not ended, so a job that waits for it is blocked too, whatever the type. |
 | `acceptSkipped` | `false` | Soft only: also continue when an operator skipped that job |
 
 ### When a job fails

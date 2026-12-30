@@ -42,6 +42,18 @@ The account must be able to read the certificate's private key. Plain HTTP is re
 
 Any setting can also be an environment variable, with `__` for `:`. Keep secrets there or in a secret store, never in a DAG.
 
+### Telemetry
+
+Tockoo sends OpenTelemetry traces, logs and metrics when `Telemetry:Mode` is set. It works without a receiver too; what cannot be delivered is dropped.
+
+| Where to look | Settings |
+|---|---|
+| **This machine, to try it**: `deploy/windows-service/telemetry.ps1` sets everything up. Nothing is kept. | Set by the script |
+| **Your own collector** (Grafana, Seq, Jaeger and others) | `Telemetry:Mode` `Otlp`, `Telemetry:OtlpEndpoint`, and `Telemetry:OtlpProtocol` `HttpProtobuf` (default) or `Grpc` |
+| **Azure Application Insights**: kept, searchable, can send alerts, billed by volume. Not yet tested against Azure. | `Telemetry:Mode` `AzureMonitor`, and `APPLICATIONINSIGHTS_CONNECTION_STRING` from the resource's overview page |
+
+Every run is one trace, across all machines. Its spans carry `run.id`, `job.id`, `job.attempt` and `node.id`.
+
 Whoever can write to an agent's allowed folders can run code as its service account. Make them writable by administrators only.
 
 ## Schedules

@@ -1,0 +1,39 @@
+{
+  "dagId": "sales",
+  "revision": "1",
+  "description": "Quick start: parallel jobs, a retry, and a report that can do without the weather",
+  "maxParallelJobs": 4,
+  "failurePolicy": "complete",
+  "jobs": [
+    { "id": "orders", "node": "NodeA", "executable": "C:\\tockoo-demo\\step.bat", "arguments": ["orders", "6", "ok"] },
+    {
+      "id": "rates",
+      "node": "NodeA",
+      "executable": "C:\\tockoo-demo\\step.bat",
+      "arguments": ["rates", "3", "flaky"],
+      "retry": { "maxAttempts": 3, "initialDelaySeconds": 5 }
+    },
+    { "id": "weather", "node": "NodeA", "executable": "C:\\tockoo-demo\\step.bat", "arguments": ["weather", "3", "fail"] },
+    {
+      "id": "load",
+      "node": "NodeA",
+      "executable": "C:\\tockoo-demo\\step.bat",
+      "arguments": ["load", "4", "ok"],
+      "dependsOn": [{ "jobId": "orders" }, { "jobId": "rates" }]
+    },
+    {
+      "id": "report",
+      "node": "NodeA",
+      "executable": "C:\\tockoo-demo\\step.bat",
+      "arguments": ["report", "3", "ok"],
+      "dependsOn": [{ "jobId": "load" }, { "jobId": "weather", "type": "soft" }]
+    },
+    {
+      "id": "cleanup",
+      "node": "NodeA",
+      "executable": "C:\\tockoo-demo\\step.bat",
+      "arguments": ["cleanup", "1", "ok"],
+      "dependsOn": [{ "jobId": "report", "type": "soft", "acceptSkipped": true }]
+    }
+  ]
+}

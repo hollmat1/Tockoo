@@ -96,6 +96,7 @@ jobs:
           if ($check -notcontains 'Tockoo is up to date.') { throw 'The check did not find that it is up to date.' }
           if ($update -notcontains 'Upgrading Tockoo' -or $update[-1] -ne "Tockoo is now at $($env:COMMIT.Substring(0, 7)).") { throw 'The update did not finish.' }
           $key = ((Get-Content "$env:PUBLIC\Desktop\Tockoo sign-in key.txt")[1] -split ': ')[1]
+          foreach ($f in "$env:PUBLIC\Desktop\Tockoo telemetry.lnk", "$env:ProgramFiles\Tockoo\dags\sales.json", 'C:\tockoo-demo\step.bat') { if (-not (Test-Path $f)) { throw "The update did not add $f" } }
           if (($log -join "`n").Contains($key)) { throw 'The key is in the output.' }
           $nodes = Invoke-RestMethod http://localhost:5480/api/nodes -Headers @{ 'X-Api-Key' = $key }
           "Node $($nodes[0].nodeId) is $($nodes[0].status)"

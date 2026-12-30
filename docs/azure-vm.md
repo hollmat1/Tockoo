@@ -57,6 +57,10 @@ Do it when no jobs are running. The restart waits 25 seconds for running jobs an
 
 A VM that was created before this shortcut existed gets it the next time you run the workflow with **deploy**.
 
+## Telemetry on the VM
+
+Double-click **Tockoo telemetry** on the desktop. [What it shows](quick-start.md#8-see-the-telemetry). The first time, Tockoo restarts.
+
 ## Switching off
 
 Azure switches the VM off at the time shown in the workflow's summary, and at that same time every day. If you switch it on from the portal instead of with **start**, it therefore runs until that time comes round again, at most a day later. Scheduled DAGs do not run while the VM is off.
