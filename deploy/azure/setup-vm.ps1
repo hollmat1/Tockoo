@@ -22,6 +22,8 @@ try {
   & "$work\dotnet-install.ps1" -JSonFile "$source\global.json" -InstallDir $dotnet *> "$work\dotnet.log"
   $env:PATH = "$dotnet;$env:PATH"
   $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
+  # The download has no Git history, so tell the build which commit it is. It becomes part of the version number.
+  $env:SourceRevisionId = $Commit
 
   if (-not (Get-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue)) {
     Write-Output 'Installing SQL Server Express'
@@ -38,6 +40,7 @@ try {
     if ($p.ExitCode -notin 0, 3010) { throw "Installing SQL Server failed (exit code $($p.ExitCode))." }
   }
 
+  $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
   if (Get-Service Tockoo -ErrorAction SilentlyContinue) {
     Write-Output 'Upgrading Tockoo'
     dotnet publish "$source\src\Tockoo.Host" -c Release -r win-x64 --self-contained -o "$work\publish" --nologo -v quiet
@@ -50,13 +53,23 @@ try {
     $rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $rng.Dispose()
     $key = -join ($bytes | ForEach-Object { $_.ToString('x2') })
     & "$source\deploy\windows-service\quick-start.ps1" -SqlServer 'localhost\SQLEXPRESS' -ApiKey $key *> "$work\install.log"
-    $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
     $file = "$desktop\Tockoo sign-in key.txt"
     New-Item $file -ItemType File -Force | Out-Null
     icacls $file /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' | Out-Null
     if ($LASTEXITCODE) { throw 'Could not protect the key file.' }
     Set-Content $file "Dashboard: http://localhost:5480`r`nSign in with: $key"
     Set-Content "$desktop\Tockoo dashboard.url" "[InternetShortcut]`r`nURL=http://localhost:5480"
+  }
+
+  if (Test-Path "$source\deploy\azure\update.ps1") {
+    $tools = "$env:ProgramFiles\Tockoo Updater"
+    New-Item -ItemType Directory -Force $tools | Out-Null
+    Copy-Item "$source\deploy\azure\update.ps1" $tools -Force
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\Update Tockoo.lnk")
+    $link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$tools\update.ps1`""
+    $link.Description = 'Install the newest tested version of Tockoo'
+    $link.Save()
   }
 
   foreach ($i in 1..90) {

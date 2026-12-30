@@ -49,6 +49,14 @@ Then:
 3. On the desktop, open **Tockoo dashboard**. The key is in **Tockoo sign-in key.txt** beside it.
 4. Continue with [step 4 of the quick start](quick-start.md#4-run-the-demo).
 
+## Update Tockoo on the VM
+
+Double-click **Update Tockoo** on the VM's desktop and allow it to make changes. It looks up the newest version of `main` that passed all its tests, asks before it restarts Tockoo, and installs it. That takes a few minutes. Settings, DAGs, history and the sign-in key are kept, and it never installs an older version than the one you have.
+
+Do it when no jobs are running. The restart waits 25 seconds for running jobs and then interrupts them.
+
+A VM that was created before this shortcut existed gets it the next time you run the workflow with **deploy**.
+
 ## Switching off
 
 Azure switches the VM off at the time shown in the workflow's summary, and at that same time every day. If you switch it on from the portal instead of with **start**, it therefore runs until that time comes round again, at most a day later. Scheduled DAGs do not run while the VM is off.
