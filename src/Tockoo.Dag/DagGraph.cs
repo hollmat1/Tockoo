@@ -8,9 +8,11 @@ public sealed record BreadcrumbResult(IReadOnlyList<IReadOnlyList<PathStep>> Pat
 public static class DagGraph
 {
     /// <summary>Returns the jobs that form a cycle, or null. Works by repeatedly removing jobs without unresolved upstreams.</summary>
-    public static IReadOnlyList<string>? FindCycle(DagDefinition dag)
+    public static IReadOnlyList<string>? FindCycle(DagDefinition dag) => FindCycle(dag.Jobs.ToDictionary(j => j.Id, j => j.DependsOn.Select(d => d.JobId).ToHashSet()));
+
+    /// <summary>The same for any graph, given as the upstreams of every node. The dictionary is used up.</summary>
+    internal static IReadOnlyList<string>? FindCycle(Dictionary<string, HashSet<string>> left)
     {
-        var left = dag.Jobs.ToDictionary(j => j.Id, j => j.DependsOn.Select(d => d.JobId).ToHashSet());
         while (true)
         {
             var free = left.Where(p => !p.Value.Overlaps(left.Keys)).Select(p => p.Key).ToList();

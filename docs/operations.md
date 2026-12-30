@@ -62,6 +62,8 @@ Hosts with the `Web` role start scheduled runs, so at least one must be running.
 
 The options are described in the [README](../README.md#schedule).
 
+A DAG can start after others instead of by the clock ([startAfter](../README.md#start-after-another-dag)); Pause and the settings below apply to both.
+
 To change a schedule, publish a new revision; it is noticed within `Schedules:RefreshSeconds` (30). To stop one for a while, choose Pause on the overview. Set `Schedules:Enabled` to `false` on hosts that must never start runs, such as a copy of production.
 
 **A scheduled run did not start.** The overview shows why. The usual cause is an earlier run that is still open: it is still working, a machine disappeared during a job, or its DAG uses `"failurePolicy": "waitForIntervention"` and a job failed. Retry or skip the job, or cancel the run.

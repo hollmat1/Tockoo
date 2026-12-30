@@ -100,6 +100,19 @@ Change the revision and add a schedule below it:
 
 Save. Within half a minute the overview shows the next start, every five minutes from now on. **Pause** next to the schedule stops it.
 
+A DAG can also start after another one instead of by the clock. Save this as `after-sales.json` in the same folder, wait half a minute and start `sales`:
+
+```json
+{
+  "dagId": "after-sales",
+  "revision": "1",
+  "startAfter": [{ "dagId": "sales", "when": "finished" }],
+  "jobs": [{ "id": "tell", "node": "NodeA", "executable": "C:\\tockoo-demo\\hello.bat" }]
+}
+```
+
+It uses `finished` because `sales` always has a failed job. See [Start after another DAG](../README.md#start-after-another-dag).
+
 Always change `revision` when you change a DAG. A revision that has already run cannot be altered.
 
 ## 7. Run your own scripts

@@ -14,8 +14,8 @@ public sealed class ScheduleOptions
     public int RefreshSeconds { get; set; } = 30;
 }
 
-/// <summary>Starts runs by cron. Lives with the web role because that role reads the DAG source. Several hosts can run it at once.</summary>
-public sealed class ScheduleService(DagCatalog catalog, IScheduleRepository schedules, ScheduleOptions options, ILogger<ScheduleService> log) : BackgroundService
+/// <summary>Starts runs by cron and after other DAGs. Lives with the web role because that role reads the DAG source. Several hosts can run it at once.</summary>
+public sealed class ScheduleService(DagCatalog catalog, IScheduleRepository schedules, ILinkRepository links, ScheduleOptions options, ILogger<ScheduleService> log) : BackgroundService
 {
     /// <summary>A start later than this counts as missed, for schedules that do not want late runs.</summary>
     private static readonly TimeSpan Late = TimeSpan.FromMinutes(5);
@@ -33,6 +33,7 @@ public sealed class ScheduleService(DagCatalog catalog, IScheduleRepository sche
                 ok = await TryAsync("Could not read schedules from the DAG source; trying again", () => RefreshAsync(ct), ct);
             }
             ok &= await TryAsync("Could not check for due schedules; trying again", () => FireDueAsync(ct), ct);
+            ok &= await TryAsync("Could not check for DAGs that start after others; trying again", () => FireLinkedAsync(ct), ct);
             try { await Task.Delay(TimeSpan.FromSeconds(ok ? 2 : 15), ct); } catch (OperationCanceledException) { return; }
         }
     }
@@ -47,12 +48,53 @@ public sealed class ScheduleService(DagCatalog catalog, IScheduleRepository sche
     private async Task RefreshAsync(CancellationToken ct)
     {
         // Definitions first: a schedule published in between is then picked up on the next pass instead of being cleared.
-        var wanted = (await catalog.ListAsync(null, ct)).GroupBy(r => r.DagId, StringComparer.OrdinalIgnoreCase)
-            .Select(DagCatalog.Latest).OfType<DagRecord>().Select(r => DagParser.Parse(r.Json)).Where(d => d.Schedule is not null)
+        var latest = await catalog.LatestAsync(ct);
+        var wanted = latest.Where(d => d.Schedule is not null)
             .ToDictionary(d => d.DagId, d => d.Schedule!, StringComparer.OrdinalIgnoreCase);
         var known = (await schedules.ListAsync(ct)).ToDictionary(r => r.DagId, StringComparer.OrdinalIgnoreCase);
         foreach (var (dagId, s) in wanted) await SyncAsync(dagId, s, known.GetValueOrDefault(dagId), ct);
         foreach (var r in known.Values.Where(r => r.Cron is not null && !wanted.ContainsKey(r.DagId))) await SyncAsync(r.DagId, null, r, ct);
+
+        var resolved = DagLinks.Resolve(latest);
+        foreach (var (dagId, r) in resolved.Where(r => r.Value.Problem is not null)) log.LogError("'{DagId}' does not start by itself. {Problem}", dagId, r.Problem);
+        var current = (await links.ListAsync(ct)).ToLookup(l => l.DagId, StringComparer.OrdinalIgnoreCase);
+        foreach (var dagId in resolved.Keys.Union(current.Select(g => g.Key), StringComparer.OrdinalIgnoreCase))
+            await SyncLinksAsync(dagId, resolved.GetValueOrDefault(dagId)?.Upstreams ?? [], current[dagId], ct);
+    }
+
+    /// <summary>Returns true when the stored links already matched the definition.</summary>
+    private async Task<bool> SyncLinksAsync(string dagId, IReadOnlyList<StartAfterDefinition> wanted, IEnumerable<LinkRow> current, CancellationToken ct)
+    {
+        if (wanted.Select(w => (w.DagId.ToLowerInvariant(), w.When.ToString())).ToHashSet().SetEquals(current.Select(l => (l.UpstreamDagId.ToLowerInvariant(), l.Condition)))) return true;
+        await links.SyncAsync(dagId, wanted, ct);
+        log.LogInformation("'{DagId}' now starts after: {Upstreams}", dagId, wanted.Count == 0 ? "nothing" : string.Join(", ", wanted.Select(w => $"{w.DagId} ({w.When})")));
+        return false;
+    }
+
+    private async Task FireLinkedAsync(CancellationToken ct)
+    {
+        var failed = 0;
+        // While a run of the same DAG is open the start stays pending, so nothing is lost and runs do not overlap.
+        foreach (var g in (await links.ListAsync(ct)).GroupBy(l => l.DagId, StringComparer.OrdinalIgnoreCase).Where(g => g.All(l => l is { PendingRunId: not null, Paused: false, HasOpenRun: false })))
+            if (!await TryAsync($"Could not start '{g.Key}' after other DAGs; trying again", () => FireLinkedAsync(g.Key, [.. g], ct), ct)) failed++;
+        if (failed > 0) throw new InvalidOperationException($"{failed} DAGs are waiting to start.");
+    }
+
+    private async Task FireLinkedAsync(string dagId, IReadOnlyList<LinkRow> current, CancellationToken ct)
+    {
+        // As with schedules, what is published now decides.
+        var latest = await catalog.LatestAsync(ct);
+        var dag = latest.FirstOrDefault(d => d.DagId.Equals(dagId, StringComparison.OrdinalIgnoreCase));
+        if (!await SyncLinksAsync(dagId, DagLinks.Resolve(latest).GetValueOrDefault(dagId)?.Upstreams ?? [], current, ct) || dag is null) return;
+        string? refusal = null;
+        try { await catalog.EnsureRunnableAsync(dag, ct); }
+        catch (ValidationException e) { refusal = "Could not start: " + string.Join(" ", e.Errors); }
+        string? result;
+        try { result = await links.FireAsync(dag, refusal, ct); }
+        catch (ConflictException e) { result = await links.FireAsync(dag, "Could not start: " + e.Message, ct); }
+        var after = string.Join(", ", current.Select(l => $"{l.UpstreamDagId} {l.PendingRunId}"));
+        if (result == ScheduleRepository.Started) log.LogInformation("Started '{DagId}' after {Upstreams}", dagId, after);
+        else if (result is not null) log.LogWarning("'{DagId}' did not start after {Upstreams}. {Result}", dagId, after, result);
     }
 
     /// <summary>Returns true when the stored schedule already matched the definition.</summary>

@@ -110,20 +110,31 @@ public static class Endpoints
 
     private static object Describe(ScheduleDefinition s, ScheduleRow? r) => new
         { s.Cron, s.TimeZone, s.IfRunning, s.IfMissed, Paused = r?.Paused ?? false, r?.NextUtc, r?.LastDueUtc, r?.LastRunId, r?.LastResult };
+    private static object Describe(ResolvedLinks links, IReadOnlyList<LinkRow> rows, IReadOnlySet<string> known, ScheduleRow? r) => new
+    {
+        links.Problem, Paused = r?.Paused ?? false, r?.LastDueUtc, r?.LastRunId, r?.LastResult, HeldByOpenRun = rows.Count > 0 && rows.All(l => l is { PendingRunId: not null, HasOpenRun: true }),
+        Upstreams = links.Upstreams.Select(u => (u, row: rows.FirstOrDefault(l => l.UpstreamDagId.Equals(u.DagId, StringComparison.OrdinalIgnoreCase))))
+            .Select(x => new { x.u.DagId, x.u.When, Exists = known.Contains(x.u.DagId), x.row?.PendingRunId, x.row?.PendingUtc }),
+    };
     private static object Describe(DagRecord r) => new { r.DagId, r.Revision, r.Status, r.ContentHash, r.CreatedUtc, r.PublishedUtc };
 
     private static void MapDags(RouteGroupBuilder api)
     {
-        api.MapGet("/dags", async (DagCatalog catalog, IRunRepository runs, IScheduleRepository schedules, CancellationToken ct) =>
+        api.MapGet("/dags", async (DagCatalog catalog, IRunRepository runs, IScheduleRepository schedules, ILinkRepository links, CancellationToken ct) =>
         {
+            var waiting = (await links.ListAsync(ct)).ToLookup(l => l.DagId, StringComparer.OrdinalIgnoreCase);
             var state = (await schedules.ListAsync(ct)).ToDictionary(r => r.DagId, StringComparer.OrdinalIgnoreCase);
             var last = (await runs.LastRunsAsync(ct)).ToDictionary(r => r.DagId, StringComparer.OrdinalIgnoreCase);
-            return (await catalog.ListAsync(null, ct)).GroupBy(r => r.DagId).OrderBy(g => g.Key).Select(g =>
+            var groups = (await catalog.ListAsync(null, ct)).GroupBy(r => r.DagId).OrderBy(g => g.Key)
+                .Select(g => (g, latest: DagCatalog.Latest(g))).Select(x => (x.g, x.latest, dag: x.latest is null ? null : DagParser.Parse(x.latest.Json))).ToList();
+            var known = groups.Where(x => x.dag is not null).Select(x => x.g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var resolved = DagLinks.Resolve(groups.Select(x => x.dag).OfType<DagDefinition>());
+            return groups.Select(x =>
             {
-                var latest = DagCatalog.Latest(g);
-                var dag = latest is null ? null : DagParser.Parse(latest.Json);
+                var (g, latest, dag) = x;
                 return new { DagId = g.Key, LatestRevision = latest?.Revision, dag?.Description, Jobs = dag?.Jobs.Count, Revisions = g.Count(), LastRun = last.GetValueOrDefault(g.Key),
-                    Schedule = dag?.Schedule is { } s ? Describe(s, state.GetValueOrDefault(g.Key)) : null };
+                    Schedule = dag?.Schedule is { } s ? Describe(s, state.GetValueOrDefault(g.Key)) : null,
+                    StartAfter = resolved.TryGetValue(g.Key, out var links) ? Describe(links, waiting[g.Key].ToList(), known, state.GetValueOrDefault(g.Key)) : null };
             });
         });
         api.MapGet("/dags/{dagId}/revisions", async (string dagId, DagCatalog catalog, CancellationToken ct) =>
@@ -137,7 +148,7 @@ public static class Endpoints
         // Definition changes are naturally repeatable: saving the same content or moving to the current state changes nothing.
         api.MapPost("/dags/validate", async (HttpRequest request, DagCatalog catalog, CancellationToken ct) =>
         {
-            var errors = await catalog.CheckAsync(DagParser.Parse(await BodyAsync(request, ct)), ct);
+            var errors = await catalog.CheckAllAsync(DagParser.Parse(await BodyAsync(request, ct)), ct);
             return new { Valid = errors.Count == 0, Errors = errors };
         });
         Mutation(api.MapPost("/dags", async (HttpRequest request, ClaimsPrincipal user, DagCatalog catalog, CancellationToken ct) =>
@@ -147,12 +158,13 @@ public static class Endpoints
                 Describe(await catalog.MoveAsync(dagId, revision, status, Actor(user), ct))), Roles.Admin);
 
         foreach (var paused in new[] { true, false })
-            Mutation(api.MapPost($"/dags/{{dagId}}/schedule/{(paused ? "pause" : "resume")}", async (string dagId, ClaimsPrincipal user, IScheduleRepository schedules, CancellationToken ct) =>
+            Mutation(api.MapPost($"/dags/{{dagId}}/schedule/{(paused ? "pause" : "resume")}", async (string dagId, ClaimsPrincipal user, IScheduleRepository schedules, ILinkRepository links, CancellationToken ct) =>
             {
-                var row = (await schedules.ListAsync(ct)).FirstOrDefault(r => r.DagId.Equals(dagId, StringComparison.OrdinalIgnoreCase) && r.Cron is not null)
-                    ?? throw new NotFoundException($"'{dagId}' has no active schedule. A new one can take a moment to appear.");
+                var linked = (await links.ListAsync(ct)).Any(l => l.DagId.Equals(dagId, StringComparison.OrdinalIgnoreCase));
+                var row = (await schedules.ListAsync(ct)).FirstOrDefault(r => r.DagId.Equals(dagId, StringComparison.OrdinalIgnoreCase) && (r.Cron is not null || linked))
+                    ?? throw new NotFoundException($"'{dagId}' does not start by itself. A new schedule or startAfter can take a moment to appear.");
                 // Start times that passed during a pause are not made up.
-                await schedules.SetPausedAsync(Actor(user), row.DagId, paused, ScheduleClock.Next(row.Cron!, row.TimeZone!, row.NowUtc), ct);
+                await schedules.SetPausedAsync(Actor(user), row.DagId, paused, row.Cron is null ? null : ScheduleClock.Next(row.Cron, row.TimeZone!, row.NowUtc), ct);
                 return Results.NoContent();
             }), Roles.Operator);
 
@@ -171,11 +183,12 @@ public static class Endpoints
             return new { items, nextCursor = next };
         });
         api.MapGet("/runs/{runId}", async (string runId, IRunRepository runs, CancellationToken ct) => new { Run = await RunAsync(runs, runId, ct), Jobs = await runs.GetJobsAsync(runId, ct) });
-        api.MapGet("/runs/{runId}/graph", async (string runId, IRunRepository runs, CancellationToken ct) =>
+        api.MapGet("/runs/{runId}/graph", async (string runId, IRunRepository runs, ILinkRepository links, CancellationToken ct) =>
         {
             // Always the stored snapshot, never the current definition.
             var dag = await runs.GetSnapshotAsync(runId, ct) ?? throw new NotFoundException($"Run '{runId}' does not exist.");
-            return new { Run = await RunAsync(runs, runId, ct), Definition = dag, Jobs = await runs.GetJobsAsync(runId, ct) };
+            var (before, after) = await links.ForRunAsync(runId, ct);
+            return new { Run = await RunAsync(runs, runId, ct), Definition = dag, Jobs = await runs.GetJobsAsync(runId, ct), StartedAfter = before, Started = after };
         });
         api.MapGet("/runs/{runId}/jobs/{jobId}", async (string runId, string jobId, IRunRepository runs, CancellationToken ct) =>
         {

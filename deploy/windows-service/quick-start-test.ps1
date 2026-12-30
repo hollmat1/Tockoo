@@ -33,8 +33,21 @@ try {
   $file = "$env:ProgramFiles\Tockoo\dags\sales.json"
   $text = [IO.File]::ReadAllText($file)
   [IO.File]::WriteAllText($file, $text.Replace('"revision": "1"', '"revision": "2"').Replace('{ "jobId": "weather", "type": "soft" }', '{ "jobId": "weather" }'))
-  Start-Sleep 35 # until the changed file has been noticed
+  # The follower from the guide, copied out of it.
+  $guide = [IO.File]::ReadAllText("$PSScriptRoot\..\..\docs\quick-start.md")
+  $follower = [regex]::Match($guide, '(?s)```json\s+(\{\s+"dagId": "after-sales".*?)```').Groups[1].Value
+  if (-not $follower) { throw 'The guide has no after-sales example.' }
+  [IO.File]::WriteAllText("$env:ProgramFiles\Tockoo\dags\after-sales.json", $follower)
+  Start-Sleep 35 # until the changed files have been noticed
   RunSales 'Failed' 'cleanup=Blocked load=Succeeded orders=Succeeded rates=Succeeded report=Blocked weather=Failed'
+  foreach ($i in 1..30) {
+    $after = @((Call Get '/api/runs?dagId=after-sales').items)
+    if ($after.Count) { break }
+    if ($i -eq 30) { throw 'after-sales did not start after sales.' }
+    Start-Sleep 1
+  }
+  WaitRun $after[0].runId
+  "after-sales was started by: $($after[0].createdBy)"
 
   # The telemetry viewer, as its window would show it.
   $viewer = Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\telemetry.ps1`" -Quiet" -PassThru -NoNewWindow -RedirectStandardOutput viewer.txt -RedirectStandardError viewer-errors.txt

@@ -25,6 +25,7 @@ public sealed partial class DagValidator(int maxJobs = 500, int maxEdges = 5000)
         if (!IsId(dag.Revision)) errors.Add("revision must be 1-100 letters, digits, '.', '_' or '-'.");
         if (dag.MaxParallelJobs is < 1 or > 1000) errors.Add("maxParallelJobs must be between 1 and 1000.");
         if (dag.Schedule is { } schedule && ScheduleClock.Check(schedule) is { } problem) errors.Add($"schedule: {problem}.");
+        errors.AddRange(DagLinks.Check(dag));
         if (dag.Jobs is not { Count: > 0 }) { errors.Add("A DAG needs at least one job."); return errors; }
         if (dag.Jobs.Any(j => j is null || j.Arguments is null || j.DependsOn is null || j.Retry is null || j.AllowedExitCodes is null
                 || j.DependsOn.Contains(null!) || j.Arguments.Contains(null!) || j.Environment?.Values.Contains(null!) == true))

@@ -145,10 +145,10 @@ public sealed class RunRepository(Database db) : IRunRepository
         return runId;
     }
 
-    private sealed record RunRow(string Status, int Generation, long AppliedSequence, string SnapshotJson, string? TraceParent, bool CancelRequested);
+    private sealed record RunRow(string DagId, string Status, int Generation, long AppliedSequence, string SnapshotJson, string? TraceParent, bool CancelRequested);
 
     private static async Task<RunRow> LockRunAsync(SqlConnection c, SqlTransaction tx, string runId) =>
-        await c.QuerySingleOrDefaultAsync<RunRow>("SELECT Status, Generation, AppliedSequence, SnapshotJson, TraceParent, CancelRequested FROM Tockoo_DagRuns WITH (UPDLOCK) WHERE RunId = @runId", new { runId }, tx)
+        await c.QuerySingleOrDefaultAsync<RunRow>("SELECT DagId, Status, Generation, AppliedSequence, SnapshotJson, TraceParent, CancelRequested FROM Tockoo_DagRuns WITH (UPDLOCK) WHERE RunId = @runId", new { runId }, tx)
         ?? throw new NotFoundException($"Run '{runId}' does not exist.");
 
     private static async Task<(JobState State, int Attempt, bool Unknown)> JobAsync(SqlConnection c, SqlTransaction tx, string runId, string jobId)
@@ -271,8 +271,11 @@ public sealed class RunRepository(Database db) : IRunRepository
               EndedUtc = CASE WHEN @ended = 1 THEN SYSUTCDATETIME() END WHERE RunId = @runId
             """, new { runId, status = status.ToString(), plan.Sequence, ended = status.IsTerminal() }, tx);
         if (status.IsTerminal())
+        {
+            await LinkRepository.RunEndedAsync(c, tx, run.DagId, runId, status);
             using (var span = SchedulerTelemetry.Start("run.completed", run.TraceParent, ActivityKind.Internal, runId))
                 span?.SetTag("run.status", status.ToString()).SetStatus(status == RunState.Succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error);
+        }
         return more ? PlanResult.MoreEvents : PlanResult.Applied;
     }, ct);
 

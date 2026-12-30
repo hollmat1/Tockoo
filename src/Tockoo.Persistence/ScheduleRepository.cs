@@ -48,6 +48,8 @@ public sealed class ScheduleRepository(Database db) : IScheduleRepository
     public Task SetPausedAsync(string actor, string dagId, bool paused, DateTime? nextUtc, CancellationToken ct) => db.TransactAsync(async (c, tx) =>
     {
         var changed = await c.ExecuteAsync("UPDATE Tockoo_Schedules SET Paused = @paused, NextUtc = @nextUtc WHERE DagId = @dagId AND Paused <> @paused", new { dagId, paused, nextUtc = paused ? null : nextUtc }, tx);
+        // Upstream runs that ended before or during a pause are not made up either.
+        if (changed > 0) await c.ExecuteAsync("UPDATE Tockoo_DagLinks SET PendingRunId = NULL, PendingUtc = NULL WHERE DagId = @dagId", new { dagId }, tx);
         if (changed > 0) await RunRepository.InsertAuditAsync(c, tx, actor, paused ? "PauseSchedule" : "ResumeSchedule", dagId, null);
         return changed;
     }, ct);

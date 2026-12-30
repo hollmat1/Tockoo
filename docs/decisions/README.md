@@ -17,3 +17,4 @@
 | 13 | Every table, constraint and index name starts with `Tockoo_`. | The database can be shared without name clashes. DTFx keeps its own tables in the separate `dt` schema. |
 | 14 | Cron schedules are part of the versioned definition. The web role starts them, and a unique index allows one run per DAG and time. | Schedule changes are reviewed and audited like job changes, and the web role is the one that reads the DAG source. |
 | 15 | `failurePolicy` defaults to `complete`. | A failed run must not hold up the schedule. Its failed jobs can still be retried after it has ended. |
+| 16 | A DAG names the DAGs it starts after (`startAfter`). The transaction that ends a run marks it as ready, and the web role starts the follower. | The upstream DAG needs no change, and a crash can neither lose nor repeat a start. A single job waiting for another DAG, and passing data, are left out. |
