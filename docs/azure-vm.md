@@ -6,10 +6,10 @@ The GitHub workflow **Azure test VM** creates a small Windows VM in your subscri
 
 | | While the VM is on | While it is off |
 |---|---|---|
-| VM (`Standard_B2as_v2`, 2 cores, 8 GB, Windows) | about $0.08 to $0.12 an hour | nothing |
+| VM (2 cores, 8 GB, Windows) | about $0.08 to $0.12 an hour for a B size, about $0.20 for a D size | nothing |
 | Disk and IP address | about $13 a month | about $13 a month |
 
-These are rough figures that vary by region; check the [Azure price calculator](https://azure.microsoft.com/pricing/calculator/). To pay nothing between tests, run the workflow with **delete**; the next **deploy** builds everything again. A [budget alert](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets) on the subscription is a good safety net.
+The workflow picks the cheapest size your subscription allows and names it in its summary. These are rough figures that vary by region; check the [Azure price calculator](https://azure.microsoft.com/pricing/calculator/). To pay nothing between tests, run the workflow with **delete**; the next **deploy** builds everything again. A [budget alert](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets) on the subscription is a good safety net.
 
 ## Connect GitHub to Azure (once)
 
@@ -49,6 +49,14 @@ Then:
 3. On the desktop, open **Tockoo dashboard**. The key is in **Tockoo sign-in key.txt** beside it.
 4. Continue with [step 4 of the quick start](quick-start.md#4-run-the-demo).
 
+## Update Tockoo on the VM
+
+Double-click **Update Tockoo** on the VM's desktop and allow it to make changes. It looks up the newest version of `main` that passed all its tests, asks before it restarts Tockoo, and installs it. That takes a few minutes. Settings, DAGs, history and the sign-in key are kept, and it never installs an older version than the one you have.
+
+Do it when no jobs are running. The restart waits 25 seconds for running jobs and then interrupts them.
+
+A VM that was created before this shortcut existed gets it the next time you run the workflow with **deploy**.
+
 ## Switching off
 
 Azure switches the VM off at the time shown in the workflow's summary, and at that same time every day. If you switch it on from the portal instead of with **start**, it therefore runs until that time comes round again, at most a day later. Scheduled DAGs do not run while the VM is off.
@@ -61,7 +69,7 @@ Shutting Windows down from inside the VM does **not** stop the charges. Use **st
 |---|---|
 | *No matching federated identity record found* | The message shows the subject GitHub sent. Run `GITHUB_SUBJECT='<that subject>' bash connect.sh <region>`. A fork always needs this. |
 | *AuthorizationFailed* on the first run | Wait a few minutes; new permissions take time to spread |
-| *SkuNotAvailable* or a quota error | Choose another size when you run the workflow, for example `Standard_B2s_v2` or `Standard_D2as_v5` |
+| *None of the sizes can be created* | New subscriptions have a limit of zero for many VM families. In Cloud Shell, `az vm list-usage -l uksouth -o table` shows the limits for a region. Either ask for 2 cores in the portal under **Quotas, Compute** (small requests are usually approved within minutes), or enter a size from a family with a limit above zero when you run the workflow. |
 | Remote Desktop cannot connect | Your address has probably changed. Update `MY_IP` and run **start**. |
 | *Tockoo was not installed* | The log says which step failed. Running **deploy** again is safe. |
 

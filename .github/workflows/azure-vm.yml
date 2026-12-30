@@ -15,8 +15,8 @@ on:
         default: '4'
         options: ['2', '3', '4', '6', '8', '12']
       size:
-        description: VM size
-        default: Standard_B2as_v2
+        description: VM size, or auto for the cheapest one your subscription allows
+        default: auto
 permissions:
   contents: read
   id-token: write
@@ -54,6 +54,8 @@ jobs:
           VM_PASSWORD: ${{ secrets.VM_PASSWORD }}
           MY_IP: ${{ secrets.MY_IP }}
         run: |
+          SIZE=$(bash deploy/azure/pick-size.sh)
+          echo "Using VM size $SIZE"
           off=$(date -u -d "+$HOURS hours" +%H%M)
           az deployment group create -g "$GROUP" -n tockoo-vm -f deploy/azure/vm.bicep -o none \
             -p vmSize="$SIZE" adminPassword="$VM_PASSWORD" allowedIp="$MY_IP" shutdownTime="$off" || {
@@ -61,7 +63,7 @@ jobs:
               az vm deallocate -g "$GROUP" -n "$VM" -o none 2>/dev/null || true
               echo "::error::Azure could not create the VM. If it exists, it has been switched off."; exit 1; }
           az vm start -g "$GROUP" -n "$VM" -o none
-          echo "The VM is on. Azure switches it off at **${off:0:2}:${off:2} UTC**, and at that time every day it is on." >> "$GITHUB_STEP_SUMMARY"
+          echo "The VM ($SIZE) is on. Azure switches it off at **${off:0:2}:${off:2} UTC**, and at that time every day it is on." >> "$GITHUB_STEP_SUMMARY"
       - name: Install or upgrade Tockoo
         if: inputs.action == 'deploy'
         run: |
