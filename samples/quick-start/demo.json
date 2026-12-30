@@ -1,0 +1,9 @@
+{
+  "dagId": "demo",
+  "revision": "1",
+  "description": "Quick start: report runs after hello has succeeded",
+  "jobs": [
+    { "id": "hello", "node": "NodeA", "executable": "C:\\tockoo-demo\\hello.bat" },
+    { "id": "report", "node": "NodeA", "executable": "C:\\tockoo-demo\\report.bat", "dependsOn": [{ "jobId": "hello" }] }
+  ]
+}

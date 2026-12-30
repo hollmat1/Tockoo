@@ -2,11 +2,15 @@
 
 A self-hosted scheduler that runs programs, batch files and PowerShell scripts on specific Windows machines, in the order a dependency graph (DAG) allows. It survives restarts, retries failed jobs, keeps full history and has a web dashboard. Runs are orchestrated by the Durable Task Framework (DTFx).
 
+- **[Quick start](docs/quick-start.md): install it, run two jobs, open the dashboard**
+- [Define a DAG](#define-a-dag): every option, including cron schedules
 - [Specification](SCHEDULER_SPECIFICATION.md), including the progress checklist
 - [Architecture](docs/architecture.md) and [decisions](docs/decisions/README.md)
 - [Operations](docs/operations.md): installing, configuring, recovering
 
-## Try it locally
+## Run it from source
+
+For developing Tockoo itself. To use it, follow the [quick start](docs/quick-start.md).
 
 You need the .NET 10 SDK and Docker (or your own SQL Server).
 

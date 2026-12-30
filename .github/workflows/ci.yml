@@ -1,6 +1,8 @@
 name: CI
-# Manual only, to control GitHub Actions cost: nothing runs on a push or pull request.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
@@ -60,3 +62,13 @@ jobs:
       - name: Install, use and remove the Windows service
         shell: pwsh
         run: ./deploy/windows-service/smoke-test.ps1
+  windows-quick-start:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - name: Follow the quick start in the PowerShell that comes with Windows
+        shell: powershell
+        run: ./deploy/windows-service/quick-start-test.ps1

@@ -1,5 +1,7 @@
 # Operations
 
+To try it on one machine first, follow the [quick start](quick-start.md).
+
 ## Install
 
 1. Create an empty SQL Server database and give the service account `db_owner`. Narrower permissions have not been tested, because both this product and the DTFx SQL provider create their own tables at startup.

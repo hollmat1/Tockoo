@@ -26,7 +26,9 @@ if (-not (Test-Path "$InstallDir\appsettings.Production.json") -and (Test-Path "
 }
 
 if (-not $service) {
-  sc.exe create $ServiceName binPath= "`"$InstallDir\Tockoo.Host.exe`"" start= delayed-auto obj= $Account DisplayName= 'Tockoo scheduler' | Out-Null
+  # Before 7.3, PowerShell passed inner quotes to programs unescaped, which would lose them. The path needs them because of its spaces.
+  $quote = if ($PSVersionTable.PSVersion -lt [version]'7.3') { '\"' } else { '"' }
+  sc.exe create $ServiceName binPath= "$quote$InstallDir\Tockoo.Host.exe$quote" start= delayed-auto obj= $Account DisplayName= 'Tockoo scheduler' | Out-Null
   if ($LASTEXITCODE) { throw "Could not create the service (sc.exe exit code $LASTEXITCODE)." }
   sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null
   sc.exe failureflag $ServiceName 1 | Out-Null
