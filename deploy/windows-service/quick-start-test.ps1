@@ -73,10 +73,12 @@ try {
   foreach ($i in 1..60) { try { if ((Call Get '/api/session').traceUrlTemplate) { throw 'Telemetry is still on.' }; break } catch { if ($i -eq 60) { throw }; Start-Sleep 1 } }
 
   # A new colour shows without a restart, and the name stays.
-  $started = (Get-Process Tockoo.Host).StartTime
+  function ServiceProcess { (Get-CimInstance Win32_Service -Filter "Name='Tockoo'").ProcessId }
+  $before = ServiceProcess
   & "$PSScriptRoot\set-appearance.ps1" -Theme red
   foreach ($i in 1..15) { if ((Look) -match '"environment":"QA 1","theme":"red"') { break }; Start-Sleep 1; if ($i -eq 15) { throw "The colour did not change: $(Look)" } }
-  if ((Get-Process Tockoo.Host).StartTime -ne $started) { throw 'The service was restarted.' }
+  $after = ServiceProcess
+  if (-not $before -or $after -ne $before) { throw "The service was restarted: process $before became $after." }
   'The name and colour work.'
 
   $file = "$env:ProgramFiles\Tockoo\dags\demo.json"
