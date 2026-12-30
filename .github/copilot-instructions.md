@@ -5,3 +5,4 @@
 - Schema changes are new numbered scripts in `src/Tockoo.Persistence/Schema`; never edit an applied one.
 - Never build shell commands from text. Never render job output as HTML.
 - Run `dotnet test` with `TOCKOO_TEST_SQL` set and Azurite running before calling something done.
+- Text columns are `nvarchar`, because parameters are. A `varchar` key would be scanned instead of seeked, and that deadlocks under load.

@@ -28,6 +28,9 @@ public sealed class Cluster : IAsyncDisposable
     private readonly int _port = FreePort();
     public string Dir { get; }
     public HttpClient Http { get; }
+    public int Port => _port;
+    /// <summary>Settings that override the defaults of hosts started from now on.</summary>
+    public Dictionary<string, string> Extra { get; } = [];
     public string Backend = "SqlServer", Source = "Json";
 
     public Cluster()
@@ -49,7 +52,7 @@ public sealed class Cluster : IAsyncDisposable
         return h;
     }
 
-    private static int FreePort() { using var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); return ((IPEndPoint)l.LocalEndpoint).Port; }
+    public static int FreePort() { using var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); return ((IPEndPoint)l.LocalEndpoint).Port; }
 
     /// <summary>Starts a host in the Production environment with the given roles; the node ID doubles as its name here.</summary>
     public async Task StartAsync(string node, string roles)
@@ -72,6 +75,7 @@ public sealed class Cluster : IAsyncDisposable
             env[$"Auth__ApiKeys__{i}__KeySha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Users[i])));
             env[$"Auth__ApiKeys__{i}__Role"] = char.ToUpper(Users[i][0]) + Users[i][1..];
         }
+        foreach (var (k, v) in Extra) env[k] = v;
         foreach (var (k, v) in env) start.Environment[k] = v;
         var p = Process.Start(start)!;
         _hosts[node] = p;
@@ -93,6 +97,14 @@ public sealed class Cluster : IAsyncDisposable
         var t = r.ReadToEnd();
         return $"--- {Path.GetFileName(f)}\n{(t.Length > 3000 ? t[^3000..] : t)}";
     }));
+
+    /// <summary>Takes the status database (and the SQL task hub in it) away from every host, or gives it back.</summary>
+    public async Task SetDatabaseAsync(bool online)
+    {
+        await using var c = new SqlConnection(Server);
+        await c.OpenAsync();
+        await new SqlCommand($"ALTER DATABASE [{_id}] SET {(online ? "ONLINE" : "OFFLINE WITH ROLLBACK IMMEDIATE")}", c).ExecuteNonQueryAsync();
+    }
 
     public async Task<T> QueryAsync<T>(string sql)
     {

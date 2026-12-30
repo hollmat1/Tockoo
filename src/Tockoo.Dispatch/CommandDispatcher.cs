@@ -53,7 +53,7 @@ public sealed class SqlCommandDispatcher(Database db) : ICommandDispatcher
 
     public Task<bool> MarkRunningAsync(Guid commandId, string node, string owner, string host, string? traceId, string? spanId, CancellationToken ct) => db.TransactAsync(async (c, tx) =>
         await c.ExecuteScalarAsync<int>("""
-            DECLARE @r varchar(64), @j nvarchar(100), @a int;
+            DECLARE @r nvarchar(64), @j nvarchar(100), @a int;
             UPDATE DispatchCommands SET Status = 'Running', @r = RunId, @j = JobId, @a = Attempt
             WHERE CommandId = @commandId AND TargetNode = @node AND LeaseOwner = @owner AND Status IN ('Claimed','Running') AND CancelRequested = 0 AND LeaseUntilUtc > SYSUTCDATETIME();
             IF @@ROWCOUNT = 1

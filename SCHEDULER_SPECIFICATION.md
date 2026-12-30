@@ -519,13 +519,13 @@ Use this checklist as the delivery backlog. Mark an item `[x]` only after the co
 - [ ] Operator guide and deployment instructions verified on a clean machine.
 - [ ] A sample DAG demonstrates hard/soft dependencies, fan-out/in, failure/retry, history and trace correlation.
 
-**Status notes.** Evidence for ticked items is the test suite. On Linux it passes in full. On Windows, the last completed CI run passed the service install and 11 of 12 end-to-end tests; the orchestrator-crash test failed there and has not been re-run since the deadlock fix. CI is manual-only to control cost. Open items and why:
+**Status notes.** Evidence for ticked items is the test suite. On Linux it passes in full. On Windows, the last completed CI run passed the service install and 11 of 12 end-to-end tests; the orchestrator-crash test failed there and has not been re-run since the database fixes. CI is manual-only to control cost. Open items and why:
 
 - *Aspire*: traces were checked in a live dashboard; logs and metrics were not looked at.
 - *Application Insights*: the exporter is implemented but has never sent to a real resource.
-- *Security*: API keys, roles and command policy are tested. Windows sign-in, TLS certificates and a domain or gMSA service account are not.
+- *Security*: API keys, dashboard sign-in, HTTPS (with a self-signed certificate), roles and command policy are tested. Windows sign-in, certificates from the Windows store and a domain or gMSA service account are not.
 - *Operations*: audit, retention, redaction, health checks and runbook exist; no alerts are set up.
-- *Load, failover and disaster recovery*: crash recovery is tested; load and database failover are not. "Multiple nodes" were separate processes on one machine, not separate machines.
+- *Load, failover and disaster recovery*: crash recovery and a database outage during a job are tested. One load check ran a 400-job DAG and 30 small runs together in 13 seconds on a 4-core machine without duplicates or deadlocks; there has been no sustained load test, and failover to a second database server and restore from backup are untested. "Multiple nodes" were separate processes on one machine, not separate machines.
 - *Azurite*: started with `--skipApiVersionCheck`, because the storage SDK can be newer than the emulator. It says nothing about production throughput.
 
 ## 14. GitHub Copilot implementation instructions
