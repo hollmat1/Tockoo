@@ -11,7 +11,10 @@ param(
   [string] $Database = 'Tockoo',
   [int] $Port = 5480,
   # The key to sign in with. Leave it out to get a random one.
-  [string] $ApiKey
+  [string] $ApiKey,
+  # Shown in the dashboard to tell installations apart, for example -Environment PROD -Theme red.
+  [ValidatePattern('^[\w .-]{0,30}$')] [string] $Environment,
+  [ValidateSet('default', 'blue', 'green', 'teal', 'orange', 'red', 'purple', 'black')] [string] $Theme
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -52,7 +55,9 @@ $hash = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($ApiKey)) | ForEa
 } | ConvertTo-Json -Depth 6 | Set-Content "$pub\appsettings.Production.json" -Encoding UTF8
 
 Write-Host '4/5 Installing the service and the examples'
-& "$PSScriptRoot\install.ps1" -Source $pub -InstallDir $dir -NoStart
+$appearance = @{}
+foreach ($name in 'Environment', 'Theme') { if ($PSBoundParameters.ContainsKey($name)) { $appearance[$name] = $PSBoundParameters[$name] } }
+& "$PSScriptRoot\install.ps1" -Source $pub -InstallDir $dir -NoStart @appearance
 Remove-Item $pub -Recurse -Force
 New-Item -ItemType Directory -Force $scripts | Out-Null
 Copy-Item "$root\samples\quick-start\*.bat" $scripts

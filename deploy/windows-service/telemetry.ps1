@@ -35,7 +35,9 @@ function Set-Telemetry([string] $mode) {
   $settings | Add-Member -Force Telemetry ([pscustomobject]@{ Mode = $mode; OtlpEndpoint = 'http://localhost:4318' })
   # Adds the link "Open trace" to every run in Tockoo's own dashboard.
   $link = if ($mode -eq 'Otlp') { "$url/traces/detail/{traceId}" } else { $null }
-  $settings | Add-Member -Force Ui ([pscustomobject]@{ TraceUrlTemplate = $link })
+  $ui = if ($settings.Ui) { $settings.Ui } else { [pscustomobject]@{} }
+  $ui | Add-Member -Force TraceUrlTemplate $link
+  $settings | Add-Member -Force Ui $ui
   Copy-Item $file "$file.bak" -Force
   $settings | ConvertTo-Json -Depth 20 | Set-Content $file -Encoding UTF8
   Restart-Service Tockoo

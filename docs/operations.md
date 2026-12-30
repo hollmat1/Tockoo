@@ -37,10 +37,30 @@ The account must be able to read the certificate's private key. Plain HTTP is re
 | `Node:RedactPatterns`, `MaxLogCharsPerStream` | Output redaction and limit |
 | `Auth:Mode` | `Negotiate`, `ApiKey` or `Development`. Create keys with `Tockoo.Host.exe new-api-key`. |
 | `Telemetry:Mode` | `None`, `Otlp` or `AzureMonitor` (with `APPLICATIONINSIGHTS_CONNECTION_STRING`) |
+| `Ui:Environment`, `Ui:Theme` | Name and colour of the dashboard. See [Tell installations apart](#tell-installations-apart). |
 | `Ui:TraceUrlTemplate` | Link to your trace viewer, for example `http://aspire:18888/traces/detail/{traceId}` |
 | `Retention:*` | `RunDays` 90, `LogDays` 30, `AuditDays` 365 |
 
 Any setting can also be an environment variable, with `__` for `:`. Keep secrets there or in a secret store, never in a DAG.
+
+### Tell installations apart
+
+Give each installation a name and a colour. They show in the bar at the top, on the sign-in page and on the browser tab.
+
+| Setting | Values |
+|---|---|
+| `Ui:Environment` | Any name up to 30 characters, such as `DEV`, `TEST` or `PROD`. Everyone who can reach the sign-in page sees it. |
+| `Ui:Theme` | `default`, `blue`, `green`, `teal`, `orange`, `red`, `purple` or `black` |
+
+A common choice is green for DEV, blue for TEST and red for PROD. The colour changes only the bar and the main buttons, so it cannot be mistaken for a job's status.
+
+| When | How |
+|---|---|
+| Installing or upgrading | `install.ps1 -Source publish -Environment PROD -Theme red`; `quick-start.ps1` takes the same two options |
+| Any time | `deploy\windows-service\set-appearance.ps1 -Environment PROD -Theme red`, as administrator, then reload the dashboard. No restart. |
+| On the Azure VM | Fill in the name and colour when you run the workflow with **deploy**, or run `& "$env:ProgramFiles\Tockoo Updater\set-appearance.ps1" -Environment TEST -Theme blue` on the VM as administrator |
+
+Options you leave out stay as they are, so a plain upgrade keeps the name and colour. With several machines, set them on each machine that has the `Web` role. The name is also sent as `deployment.environment.name` with telemetry; that part needs a restart.
 
 ### Telemetry
 

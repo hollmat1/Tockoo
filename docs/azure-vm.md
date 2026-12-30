@@ -49,6 +49,10 @@ Then:
 3. On the desktop, open **Tockoo dashboard**. The key is in **Tockoo sign-in key.txt** beside it.
 4. Continue with [step 4 of the quick start](quick-start.md#4-run-the-demo).
 
+## Name and colour
+
+**deploy** also asks for a name, such as `TEST`, and a colour for the dashboard. Leave them alone to keep what is there. [More](operations.md#tell-installations-apart).
+
 ## Update Tockoo on the VM
 
 Double-click **Update Tockoo** on the VM's desktop and allow it to make changes. It looks up the newest version of `main` that passed all its tests, asks before it restarts Tockoo, and installs it. That takes a few minutes. Settings, DAGs, history and the sign-in key are kept, and it never installs an older version than the one you have.
