@@ -1,0 +1,75 @@
+# Try Tockoo on an Azure VM
+
+The GitHub workflow **Azure test VM** creates a small Windows VM in your subscription, installs Tockoo on it and has Azure switch it off after a few hours. You connect with Remote Desktop and use the dashboard there.
+
+## What it costs
+
+| | While the VM is on | While it is off |
+|---|---|---|
+| VM (`Standard_B2as_v2`, 2 cores, 8 GB, Windows) | about $0.08 to $0.12 an hour | nothing |
+| Disk and IP address | about $13 a month | about $13 a month |
+
+These are rough figures that vary by region; check the [Azure price calculator](https://azure.microsoft.com/pricing/calculator/). To pay nothing between tests, run the workflow with **delete**; the next **deploy** builds everything again. A [budget alert](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets) on the subscription is a good safety net.
+
+## Connect GitHub to Azure (once)
+
+No Azure password is stored in GitHub. Azure trusts this repository's `azure` environment, and only for one resource group.
+
+1. In the [Azure portal](https://portal.azure.com) open **Cloud Shell**, choose **Bash**, check that it shows the right subscription, and run (choose a region near you):
+
+   ```bash
+   curl -sLO https://raw.githubusercontent.com/hollmat1/Tockoo/main/deploy/azure/connect.sh
+   bash connect.sh uksouth
+   ```
+
+2. On GitHub open **Settings, Environments, New environment** and name it `azure`. Under *Deployment branches and tags* choose *Selected branches* and add `main`, so no other branch can use your subscription.
+3. In that environment add these secrets:
+
+   | Secret | Value |
+   |---|---|
+   | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Printed by the script |
+   | `VM_PASSWORD` | A new password for the VM: at least 12 characters, with upper and lower case letters, a digit and a symbol |
+   | `MY_IP` | Your public IPv4 address, from a site such as https://ifconfig.me. Only this address can reach the VM. |
+
+## Use it
+
+Open **Actions, Azure test VM, Run workflow**:
+
+| Action | What it does |
+|---|---|
+| **deploy** | Creates the VM if needed, switches it on, and installs or upgrades Tockoo. Allow about 20 minutes the first time. |
+| **start** | Switches it on again and sets a new shutdown time |
+| **stop** | Switches it off now |
+| **delete** | Deletes the VM, its disk and its address |
+
+Then:
+
+1. In the Azure portal open the VM `tockoo-vm`, choose **Connect** and download the RDP file.
+2. Open it and sign in as `tockoo` with your `VM_PASSWORD`.
+3. On the desktop, open **Tockoo dashboard**. The key is in **Tockoo sign-in key.txt** beside it.
+4. Continue with [step 4 of the quick start](quick-start.md#4-run-the-demo).
+
+## Switching off
+
+Azure switches the VM off at the time shown in the workflow's summary, and at that same time every day. If you switch it on from the portal instead of with **start**, it therefore runs until that time comes round again, at most a day later. Scheduled DAGs do not run while the VM is off.
+
+Shutting Windows down from inside the VM does **not** stop the charges. Use **stop**, or Stop in the portal.
+
+## If something goes wrong
+
+| You see | Do this |
+|---|---|
+| *No matching federated identity record found* | The message shows the subject GitHub sent. Run `GITHUB_SUBJECT='<that subject>' bash connect.sh <region>`. A fork always needs this. |
+| *AuthorizationFailed* on the first run | Wait a few minutes; new permissions take time to spread |
+| *SkuNotAvailable* or a quota error | Choose another size when you run the workflow, for example `Standard_B2s_v2` or `Standard_D2as_v5` |
+| Remote Desktop cannot connect | Your address has probably changed. Update `MY_IP` and run **start**. |
+| *Tockoo was not installed* | The log says which step failed. Running **deploy** again is safe. |
+
+## Disconnect
+
+Run in Cloud Shell. This deletes the VM and GitHub's access:
+
+```bash
+az group delete -n tockoo-vm
+az group delete -n tockoo-setup
+```
